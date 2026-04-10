@@ -1,0 +1,24 @@
+%YAML:1.0
+---
+# ============ TensorRT 引擎配置 ============
+engine_path: "../model/best_fp16.engine"
+
+# ============ YOLO 检测参数 ============
+conf_threshold: 0.5
+nms_threshold: 0.45
+
+# ============ 点云处理参数 ============
+outlier_radius: 50
+min_neighbors: 15
+
+# ============ 深度图有效范围 ============
+min_depth: 0.1
+max_depth: 10.0
+
+# ============ RGB-D 摄像头配置 ============
+rgb_width: 640
+rgb_height: 480
+rgb_fps: 30
+depth_width: 640
+depth_height: 480
+depth_fps: 30
