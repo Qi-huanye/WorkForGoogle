@@ -2,7 +2,7 @@
 #ifndef DETECT_DETECTOR_H
 #define DETECT_DETECTOR_H
 
-#include "sea_cucumber_detect/frame.h"
+//#include "sea_cucumber_detect/frame.h"
 #include "sea_cucumber_detect/type.h"
 #include "sea_cucumber_detect/camera.h"
 #include "sea_cucumber_detect/common_include.h"

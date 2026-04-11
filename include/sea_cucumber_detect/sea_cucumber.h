@@ -32,16 +32,6 @@ struct CucumberDetectionResult {
     Vec3 y_axis = Vec3::Zero();          ///< Y轴方向（相机坐标系）
     Vec3 z_axis = Vec3::Zero();          ///< Z轴方向（相机坐标系）
 
-    /**
-     * @brief 转换为字符串（用于日志）
-     */
-    std::string toString() const {
-        std::ostringstream oss;
-        oss << "CucumberResult [pos=(" << position(0) << "," << position(1) << "," << position(2)
-            << "), quat=(" << quaternion.w() << "," << quaternion.x() << "," << quaternion.y()
-            << "," << quaternion.z() << "), conf=" << confidence << "]";
-        return oss.str();
-    }
 };
 
 /**
@@ -155,13 +145,12 @@ public:
     }
 
     /**
-     * @brief 启用/禁用详细日志
+     * @brief 设置位置融合权重
      *
-     * @param verbose 是否打印详细信息
+     * @param weight 位置融合权重 [0, 1]
      */
-    void setVerbose(bool verbose) {
-        verbose_ = verbose;
-        pose_estimator_.setVerbose(verbose);
+    void setFusionRayWeight(double weight = 0.5) {
+        pose_estimator_.setFusionRayWeight(weight);
     }
 
     // ============ 核心处理管道 ============
@@ -197,28 +186,8 @@ public:
      * @param timestamp_us 时间戳
      * @return std::vector<CucumberDetectionResult> 所有海参的检测结果
      */
-    std::vector<CucumberDetectionResult> processFrameMultiple(
-        const cv::Mat& rgb_image,
-        const cv::Mat& depth_image,
-        uint64_t timestamp_us = 0);
-
-    /**
-     * @brief 批量处理多帧（用于视频流）
-     *
-     * @param frames Frame 对象的向量
-     * @return std::vector<CucumberDetectionResult> 对应每帧的最优结果
-     */
-    std::vector<CucumberDetectionResult> processFrames(
-        const std::vector<Frame::FramePtr>& frames);
 
     // ============ 调试和可视化 ============
-
-    /**
-     * @brief 获取最后一帧的处理结果（调试用）
-     *
-     * @return const Frame& 最后处理的帧
-     */
-    const Frame& getLastFrame() const { return last_frame_; }
 
     /**
      * @brief 在 RGB 图像上绘制检测框和位姿
@@ -258,7 +227,6 @@ public:
 private:
     // ============ 状态 ============
     bool initialized_ = false;              ///< 是否已初始化
-    bool verbose_ = false;                  ///< 是否打印详细日志
 
     // ============ 核心模块 ============
     Camera camera_;                         ///< 相机模型

@@ -41,10 +41,6 @@ PointCloud PoseEstimator::extractPointCloudFromDetection(const Frame& frame,
         }
     }
 
-    if (verbose_) {
-        LOG(INFO) << "Extracted " << cloud.size() << " points from detection box";
-    }
-
     return cloud;
 }
 
@@ -92,17 +88,10 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
         return {Vec3::Zero(), Vec3::Zero(), SO3(), detection.confidence, detection.class_id};
     }
 
-    if (verbose_) {
-        LOG(INFO) << "Initial cloud: " << cloud.size() << " points";
-    }
-
     // ========== 新增优化：体素下采样 ==========
     const float voxel_size = 0.005f;  // 5mm
     if (cloud.size() > 500) {
         cloud = cloud.voxelDownsample(voxel_size);
-        if (verbose_) {
-            LOG(INFO) << "After voxel downsampling: " << cloud.size() << " points";
-        }
     }
 
     // ========== 新增优化：点数上限保护 ==========
@@ -115,11 +104,6 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
     }
 
     // 步骤 2: 去除离群点（仅当点数在合理范围内）
-    if (verbose_) {
-        LOG(INFO) << "Starting outlier removal with radius=" << outlier_radius_ 
-                  << ", min_neighbors=" << outlier_min_neighbors_;
-    }
-
     PointCloud filtered = cloud.removeOutliersRadius(outlier_radius_, outlier_min_neighbors_);
 
     if (filtered.empty()) {
@@ -127,12 +111,31 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
         filtered = cloud;  // 回退到原始点云
     }
 
-    if (verbose_) {
-        LOG(INFO) << "After outlier removal: " << filtered.size() << " points";
+    BoundingBox3D bbox_3d = estimatePoseFromPointCloud(filtered, detection);
+    
+    // ========== 新增：重心与检测框中心射线点融合 ==========
+    if (!frame.xyz_image_.empty()) {
+        // 计算检测框中心像素坐标
+        int cx = (detection.x_min + detection.x_max) / 2;
+        int cy = (detection.y_min + detection.y_max) / 2;
+        
+        // 边界检查
+        if (cx >= 0 && cx < frame.xyz_image_.cols && cy >= 0 && cy < frame.xyz_image_.rows) {
+            cv::Vec3f pt_cv = frame.xyz_image_.at<cv::Vec3f>(cy, cx);
+            if (!std::isnan(pt_cv[0]) && !std::isnan(pt_cv[1]) && !std::isnan(pt_cv[2])) {
+                Vec3 ray_point(pt_cv[0], pt_cv[1], pt_cv[2]);
+                
+                // 可选：对射线点深度做范围检查
+                if (ray_point(2) >= depth_filter_min_ && ray_point(2) <= depth_filter_max_) {
+                    // 加权平均：ray_weight * ray_point + (1 - ray_weight) * centroid
+                    float centroid_weight = 1.0f - fusion_ray_weight_;
+                    bbox_3d.center = fusion_ray_weight_ * ray_point + centroid_weight * bbox_3d.center;
+                }
+            }
+        }
     }
-
-    // 步骤 3: 计算位姿
-    return estimatePoseFromPointCloud(filtered, detection);
+    
+    return bbox_3d;
 }
 
 BoundingBox3D PoseEstimator::estimatePoseFromPointCloud(const PointCloud& cloud,
@@ -149,18 +152,8 @@ BoundingBox3D PoseEstimator::estimatePoseFromPointCloud(const PointCloud& cloud,
     // 步骤 1: 计算重心 → 位置
     bbox_3d.center = cloud.getCentroid();
 
-    if (verbose_) {
-        LOG(INFO) << "Center: (" << bbox_3d.center(0) << ", " << bbox_3d.center(1)
-                 << ", " << bbox_3d.center(2) << ")";
-    }
-
     // 步骤 2: 计算主轴 → 朝向
     Vec3 principal_axis = cloud.getPrincipalAxis();
-
-    if (verbose_) {
-        LOG(INFO) << "Principal axis: (" << principal_axis(0) << ", " << principal_axis(1)
-                 << ", " << principal_axis(2) << ")";
-    }
 
     // 步骤 3: 构造旋转矩阵
     bbox_3d.rotation = computeRotation(principal_axis);
@@ -168,11 +161,6 @@ BoundingBox3D PoseEstimator::estimatePoseFromPointCloud(const PointCloud& cloud,
     // 步骤 4: 计算尺寸
     auto dims = cloud.getDimensions();
     bbox_3d.dimensions = Vec3(dims[0], dims[1], dims[2]);
-
-    if (verbose_) {
-        LOG(INFO) << "Dimensions: " << bbox_3d.dimensions(0) << " x " << bbox_3d.dimensions(1)
-                 << " x " << bbox_3d.dimensions(2) << " (m)";
-    }
 
     return bbox_3d;
 }

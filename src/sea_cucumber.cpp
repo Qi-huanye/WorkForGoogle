@@ -94,76 +94,7 @@ CucumberDetectionResult SeaCucumberDetector::processFrame(
     total_frames_++;
     total_detections_ += last_detections_.size();
     total_time_ms_ += elapsed_ms;
-
-    if (verbose_) {
-        LOG(INFO) << "Frame time: " << elapsed_ms << " ms, Objects: " << last_detections_.size();
-    }
-
     return best_result;
-}
-
-std::vector<CucumberDetectionResult> SeaCucumberDetector::processFrameMultiple(
-    const cv::Mat& rgb_image,
-    const cv::Mat& depth_image,
-    uint64_t timestamp_us) {
-
-    if (!initialized_) {
-        LOG(ERROR) << "Detector not initialized";
-        return {};
-    }
-
-    auto start_time = std::chrono::high_resolution_clock::now();
-
-    // 1. 创建 Frame 对象
-    static unsigned long frame_id = 0;
-    auto frame = Frame::CreateFrame(frame_id++, timestamp_us, rgb_image, depth_image, camera_, true);
-    last_frame_ = *frame;
-
-    // 2. 运行 YOLO 检测
-    last_detections_ = detectYOLO(*frame);
-    if (last_detections_.empty()) {
-        return {};
-    }
-
-    // 3. 估计所有检测框的 3D 位姿
-    last_poses_ = estimatePoses(*frame, last_detections_);
-
-    // 4. 转换所有结果
-    std::vector<CucumberDetectionResult> results;
-    for (size_t i = 0; i < last_detections_.size() && i < last_poses_.size(); ++i) {
-        results.push_back(convertResult(last_detections_[i], last_poses_[i], timestamp_us));
-    }
-
-    // 5. 按置信度排序
-    std::sort(results.begin(), results.end(),
-              [](const CucumberDetectionResult& a, const CucumberDetectionResult& b) {
-                  return a.confidence > b.confidence;
-              });
-
-    // 6. 计时
-    auto end_time = std::chrono::high_resolution_clock::now();
-    double elapsed_ms = std::chrono::duration<double, std::milli>(end_time - start_time).count();
-
-    total_frames_++;
-    total_detections_ += results.size();
-    total_time_ms_ += elapsed_ms;
-
-    return results;
-}
-
-std::vector<CucumberDetectionResult> SeaCucumberDetector::processFrames(
-    const std::vector<Frame::FramePtr>& frames) {
-
-    std::vector<CucumberDetectionResult> results;
-    results.reserve(frames.size());
-
-    for (const auto& frame : frames) {
-        if (!frame) continue;
-        CucumberDetectionResult result = processFrame(frame->rgb_img_, frame->depth_img_, frame->timestamp_us);
-        results.push_back(result);
-    }
-
-    return results;
 }
 
 // ============ 内部处理 ============

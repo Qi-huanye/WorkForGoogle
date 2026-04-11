@@ -125,13 +125,8 @@ public:
         depth_filter_max_ = max_depth;
     }
 
-    /**
-     * @brief 启用/禁用详细调试输出
-     *
-     * @param verbose 是否打印详细信息
-     */
-    void setVerbose(bool verbose) {
-        verbose_ = verbose;
+    void setFusionRayWeight(double weight) {
+        fusion_ray_weight_ = weight;
     }
 
     /**
@@ -148,7 +143,7 @@ private:
     int outlier_min_neighbors_;
     float depth_filter_min_;
     float depth_filter_max_;
-    bool verbose_ = false;
+    double fusion_ray_weight_ = 0.5;
 
     /**
      * @brief 从 Frame 和检测框提取点云

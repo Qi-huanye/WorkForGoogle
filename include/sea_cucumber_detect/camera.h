@@ -169,13 +169,6 @@ public:
                                float depth_value,
                                const SE3& T_c_w);
 
-    /**
-     * @brief 从RealSense标定文件初始化相机参数（预留接口）
-     *
-     * @param calibration_file 标定文件路径
-     * @return bool 是否初始化成功
-     */
-    bool initFromRealSense(const std::string& calibration_file);
 
 };  // class Camera
 

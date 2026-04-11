@@ -86,11 +86,4 @@ Vec3 Camera::camera2world(const Vec3 &p_c, const SE3 &T_c_w){
     return T_c_w.inverse() * pose_inv_ * p_c;
 };
 
-bool Camera::initFromRealSense(const std::string& calibration_file) {
-    // TODO: 实现从RealSense标定文件读取内参的功能
-    // 此方法为预留接口，用于未来与RealSense设备的集成
-    LOG(WARNING) << "RealSense initialization not yet implemented";
-    return false;
-}
-
 }  // namespace sea_cucumber_detect

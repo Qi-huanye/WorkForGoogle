@@ -216,18 +216,6 @@ public:
      */
     PointCloud voxelDownsample(float voxel_size) const;
 
-    // ============ 调试输出 ============
-
-    /**
-     * @brief 打印点云统计信息
-     */
-    void printStats() const;
-
-    /**
-     * @brief 将点云信息转为字符串
-     */
-    std::string toString() const;
-
 private:
     std::vector<Vec3> points_;
 };

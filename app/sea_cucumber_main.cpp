@@ -21,7 +21,6 @@ using namespace sea_cucumber_detect;
 
 struct DisplayFrame {
     cv::Mat rgb;
-    cv::Mat depth;
     std::vector<CucumberDetectionResult> results;
 };
 
@@ -59,7 +58,6 @@ void displayWorkerThread(std::queue<DisplayFrame>& display_queue,
 
             // 显示图像
             cv::imshow("RGB Stream", frame_to_display.rgb);
-            cv::imshow("Depth Stream", frame_to_display.depth);
 
             // 非阻塞式键盘输入检查
             char key = static_cast<char>(cv::waitKey(1));
@@ -122,30 +120,6 @@ Camera create_camera_from_realsense(const rs2::pipeline_profile& profile) {
 
     LOG(INFO) << "Camera object created successfully";
     return camera;
-}
-
-// ============ 将深度帧转换为显示用的灰度图 ============
-cv::Mat depth_frame_to_display(const rs2::depth_frame& depth_frame) {
-    int w = depth_frame.get_width();
-    int h = depth_frame.get_height();
-    const uint16_t* depth_data = reinterpret_cast<const uint16_t*>(depth_frame.get_data());
-
-    cv::Mat depth_mat(h, w, CV_16UC1, const_cast<uint16_t*>(depth_data));
-
-    // 找到有效深度范围（排除0值）
-    double min_val, max_val;
-    cv::minMaxLoc(depth_mat, &min_val, &max_val, nullptr, nullptr, depth_mat != 0);
-
-    // 归一化到 0-255 的 8 位灰度图像用于显示
-    cv::Mat depth_gray;
-    if (max_val > min_val) {
-        depth_mat.convertTo(depth_gray, CV_8UC1, 255.0 / (max_val - min_val),
-                           -min_val * 255.0 / (max_val - min_val));
-    } else {
-        depth_mat.convertTo(depth_gray, CV_8UC1);
-    }
-
-    return depth_gray;
 }
 
 // ============ 将检测结果绘制到图像上 ============
@@ -261,13 +235,13 @@ int main(int argc, char* argv[]) {
         detector.setDetectionParams(conf_threshold, nms_threshold);
         detector.setPointCloudParams(outlier_radius, min_neighbors);
         detector.setDepthRange(min_depth, max_depth);
-        detector.setVerbose(verbose);
+        detector.setFusionRayWeight(Config::Get<double>("fusion_ray_weight"));
+
 
         LOG(INFO) << "SeaCucumberDetector initialized successfully";
 
         // ========== 第四步：创建显示窗口 ==========
         cv::namedWindow("RGB Stream", cv::WINDOW_AUTOSIZE);
-        cv::namedWindow("Depth Stream", cv::WINDOW_AUTOSIZE);
 
         LOG(INFO) << "Starting main loop. Press ESC to exit.";
         std::cout << "\n=== 实时显示已启动 ===" << std::endl;
@@ -287,10 +261,6 @@ int main(int argc, char* argv[]) {
 
         size_t frame_count = 0;
         auto loop_start_time = std::chrono::high_resolution_clock::now();
-
-        // 深度图显示优化：缓存深度范围，每100帧重新计算
-        static int depth_frame_count = 0;
-        static float cached_min_depth = 0.3f, cached_max_depth = 5.0f;
 
         while (display_running) {
             auto frame_start = std::chrono::high_resolution_clock::now();
@@ -322,29 +292,9 @@ int main(int argc, char* argv[]) {
             // 绘制检测结果
             draw_detection_on_image(color_mat, result);
 
-            // *** 优化：深度图显示 - 缓存深度范围 ***
-            cv::Mat depth_display;
-            if (depth_frame_count++ % 100 == 0) {
-                // 每100帧重新计算一次深度范围
-                double minVal, maxVal;
-                cv::minMaxLoc(depth_mat, &minVal, &maxVal);
-                cached_min_depth = minVal;
-                cached_max_depth = maxVal;
-            }
-
-            // 使用缓存的深度范围进行归一化
-            depth_display = depth_mat.clone();
-            if (cached_max_depth > cached_min_depth) {
-                depth_display.convertTo(depth_display, CV_8U, 255.0 / (cached_max_depth - cached_min_depth),
-                                       -cached_min_depth * 255.0 / (cached_max_depth - cached_min_depth));
-            }
-            cv::applyColorMap(depth_display, depth_display, cv::COLORMAP_TURBO);
-
             std::string hint = "Press ESC to exit";
             cv::putText(color_mat, hint, cv::Point(20, 30),
                        cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 0, 0), 2);
-            cv::putText(depth_display, hint, cv::Point(20, 30),
-                       cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 255, 255), 2);
 
             // 将待显示的帧推送到队列（非阻塞）
             {
@@ -354,7 +304,6 @@ int main(int argc, char* argv[]) {
                 if (display_queue.size() < 2) {
                     DisplayFrame display_frame;
                     display_frame.rgb = color_mat;
-                    display_frame.depth = depth_display;
                     display_frame.results.push_back(result);
                     display_queue.push(display_frame);
                 }

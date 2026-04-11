@@ -192,27 +192,4 @@ PointCloud PointCloud::voxelDownsample(float voxel_size) const {
     return downsampled;
 }
 
-// ============ 调试输出 ============
-void PointCloud::printStats() const {
-    LOG(INFO) << "PointCloud: " << points_.size() << " points";
-    if (points_.empty()) return;
-    Vec3 c = getCentroid();
-    auto dims = getDimensions();
-    LOG(INFO) << "  Centroid: (" << c(0) << ", " << c(1) << ", " << c(2) << ")";
-    LOG(INFO) << "  Dimensions: " << dims[0] << " x " << dims[1] << " x " << dims[2];
-}
-
-std::string PointCloud::toString() const {
-    std::ostringstream oss;
-    oss << "PointCloud [size=" << points_.size();
-    if (!points_.empty()) {
-        Vec3 c = getCentroid();
-        auto dims = getDimensions();
-        oss << ", centroid=(" << c(0) << "," << c(1) << "," << c(2) << ")"
-            << ", dims=" << dims[0] << "x" << dims[1] << "x" << dims[2];
-    }
-    oss << "]";
-    return oss.str();
-}
-
 } // namespace sea_cucumber_detect

@@ -248,13 +248,6 @@ public:
      */
     void clearAll();
 
-    /**
-     * @brief 获取帧的基本信息字符串
-     *
-     * @return std::string 格式化的帧信息
-     */
-    std::string toString() const;
-
 };  // struct Frame
 
 }  // namespace sea_cucumber_detect

@@ -55,8 +55,6 @@ namespace sea_cucumber_detect{
         if (!m_context) {
             throw std::runtime_error("创建 ExecutionContext 失败");
         }
-
-        std::cout << "✓ TensorRT 引擎加载成功" << std::endl;
     }
 
     void TensorRTInference::setupBindings() {
@@ -74,16 +72,6 @@ namespace sea_cucumber_detect{
                 m_output_dims = dims;
             }
         }
-
-        std::cout << "  输入: " << m_input_name << " [";
-        for (int i = 0; i < m_input_dims.nbDims; ++i)
-            std::cout << m_input_dims.d[i] << (i < m_input_dims.nbDims - 1 ? ", " : "");
-        std::cout << "]" << std::endl;
-
-        std::cout << "  输出: " << m_output_name << " [";
-        for (int i = 0; i < m_output_dims.nbDims; ++i)
-            std::cout << m_output_dims.d[i] << (i < m_output_dims.nbDims - 1 ? ", " : "");
-        std::cout << "]" << std::endl;
     }
 
     void TensorRTInference::allocateBuffers() {
