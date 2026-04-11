@@ -4,19 +4,19 @@
 engine_path: "../model/best_fp16.engine"
 
 # ============ YOLO 检测参数 ============
-conf_threshold: 0.45
-nms_threshold: 0.45
+conf_threshold: 0.45 # 置信度阈值
+nms_threshold: 0.45 # NMS 阈值
 
 # ============ 点云处理参数 ============
-outlier_radius: 50
-min_neighbors: 10
+outlier_radius: 50 # 离群点半径（单位：毫米）
+min_neighbors: 10 # 最小邻居数
 
 # ============ 深度图有效范围 ============
-min_depth: 0.1
-max_depth: 10.0
+min_depth: 0.1 # 最小深度（单位：米）
+max_depth: 10.0 # 最大深度（单位：米）
 
 # ============ 位置融合参数 ============
-fusion_ray_weight: 0.7
+fusion_ray_weight: 0.7 # 位姿计算权重（点云重心+detection框重心）
 
 # ============ RGB-D 摄像头配置 ============
 rgb_width: 640
