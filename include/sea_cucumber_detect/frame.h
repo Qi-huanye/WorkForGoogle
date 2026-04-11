@@ -5,6 +5,7 @@
 #include "sea_cucumber_detect/camera.h"
 #include "sea_cucumber_detect/type.h"
 #include "sea_cucumber_detect/pose_estimator.h"
+#include <librealsense2/rs.hpp>
 
 namespace sea_cucumber_detect {
 
@@ -93,6 +94,29 @@ public:
                                const Camera& camera,
                                bool is_aligned = false);
 
+    /**
+     * @brief 从 RealSense 深度帧创建新帧
+     *
+     * 使用 librealsense 官方 pointcloud 接口生成点云，
+     * 但仍将结果缓存为项目内部使用的 cv::Mat (CV_32FC3) 格式。
+     *
+     * @param id 帧ID
+     * @param timestamp_us 时间戳（微秒）
+     * @param rgb_img RGB图像
+     * @param depth_img 深度图（保留给后续接口使用）
+     * @param depth_frame RealSense 深度帧
+     * @param camera 相机模型
+     * @param is_aligned 是否RGB-Depth已对齐
+     * @return FramePtr 新帧的智能指针
+     */
+    static FramePtr CreateFrame(long id,
+                               uint64_t timestamp_us,
+                               const cv::Mat& rgb_img,
+                               const cv::Mat& depth_img,
+                               const rs2::depth_frame& depth_frame,
+                               const Camera& camera,
+                               bool is_aligned = false);
+
     // ============ 点云处理 ============
 
     /**
@@ -105,6 +129,18 @@ public:
      * @return bool 计算是否成功
      */
     bool computePointCloud(const Camera& camera);
+
+    /**
+     * @brief 使用 RealSense 官方 pointcloud API 计算点云
+     *
+     * 内部调用 rs2::pointcloud / rs2::points，
+     * 最终仍写入 xyz_image_ (CV_32FC3)，保持后续接口不变。
+     *
+     * @param depth_frame RealSense 深度帧
+     * @param camera 相机模型（用于有效深度过滤）
+     * @return bool 计算是否成功
+     */
+    bool computePointCloud(const rs2::depth_frame& depth_frame, const Camera& camera);
 
     /**
      * @brief 获取指定像素的3D点

@@ -10,6 +10,7 @@
 #include "sea_cucumber_detect/pointcloud.h"
 #include "sea_cucumber_detect/type.h"
 #include <Eigen/Geometry>  // 添加 Eigen 四元数支持
+#include <librealsense2/rs.hpp>
 
 namespace sea_cucumber_detect {
 
@@ -173,6 +174,23 @@ public:
      */
     CucumberDetectionResult processFrame(const cv::Mat& rgb_image,
                                          const cv::Mat& depth_image,
+                                         uint64_t timestamp_us = 0);
+
+    /**
+     * @brief 处理单帧 RGB-D 图像（点云由 RealSense 官方接口生成）
+     *
+     * 保持后续处理仍使用 Frame::xyz_image_ (cv::Mat) 的形式，
+     * 但点云生成来源切换为 rs2::pointcloud。
+     *
+     * @param rgb_image RGB 图像 (CV_8UC3, BGR)
+     * @param depth_image 深度图 (CV_16UC1, 单位 mm)
+     * @param depth_frame RealSense 深度帧
+     * @param timestamp_us 时间戳（微秒，可选）
+     * @return CucumberDetectionResult 最优海参的位姿结果
+     */
+    CucumberDetectionResult processFrame(const cv::Mat& rgb_image,
+                                         const cv::Mat& depth_image,
+                                         const rs2::depth_frame& depth_frame,
                                          uint64_t timestamp_us = 0);
 
     /**

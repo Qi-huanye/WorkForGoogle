@@ -50,6 +50,7 @@ target_include_directories(tensorrt_camera PRIVATE
     ${OpenCV_INCLUDE_DIRS}
     ${CUDAToolkit_INCLUDE_DIRS}
     ${TENSORRT_INCLUDE_DIR}
+    ${realsense2_INCLUDE_DIR}
     ${PROJECT_SOURCE_DIR}/include
 )
 
@@ -57,7 +58,9 @@ target_link_libraries(tensorrt_camera
     ${OpenCV_LIBS}
     CUDA::cudart
     ${TENSORRT_LIBRARY}
+    ${realsense2_LIBRARY}
     glog::glog
+    Eigen3::Eigen
 )
 
 # ============ 可执行文件 2：海参检测系统主程序 ============

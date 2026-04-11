@@ -44,7 +44,7 @@ PointCloud PoseEstimator::extractPointCloudFromDetection(const Frame& frame,
     return cloud;
 }
 
-SO3 PoseEstimator::computeRotation(const Vec3& principal_axis) {
+SO3 PoseEstimator::computeRotation(const Vec3& principal_axis) const {
     // 主轴作为 Z 轴
     Vec3 z_axis = principal_axis.normalized();
 
@@ -95,7 +95,7 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
     }
 
     // ========== 新增优化：点数上限保护 ==========
-    const size_t MAX_POINTS_FOR_OUTLIER_REMOVAL = 2000;
+    const size_t MAX_POINTS_FOR_OUTLIER_REMOVAL = 1000;
     if (cloud.size() > MAX_POINTS_FOR_OUTLIER_REMOVAL) {
         LOG(WARNING) << "Too many points (" << cloud.size() 
                      << "), skipping radius outlier removal to avoid freeze";
@@ -105,13 +105,43 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
 
     // 步骤 2: 去除离群点（仅当点数在合理范围内）
     PointCloud filtered = cloud.removeOutliersRadius(outlier_radius_, outlier_min_neighbors_);
+    //PointCloud filtered = cloud;
+
+    //PointCloud filtered = cloud.removeOutliers(20, 2.0f);   // K=20, 标准差倍数=2.0
 
     if (filtered.empty()) {
         LOG(WARNING) << "All points removed after outlier filtering, using original cloud";
         filtered = cloud;  // 回退到原始点云
     }
 
-    BoundingBox3D bbox_3d = estimatePoseFromPointCloud(filtered, detection);
+    // 计算权重（基于 ray_point）
+    std::vector<float> weights;
+    if (!frame.xyz_image_.empty()) {
+        int cx = (detection.x_min + detection.x_max) / 2;
+        int cy = (detection.y_min + detection.y_max) / 2;
+        if (cx >= 0 && cx < frame.xyz_image_.cols && cy >= 0 && cy < frame.xyz_image_.rows) {
+            cv::Vec3f pt_cv = frame.xyz_image_.at<cv::Vec3f>(cy, cx);
+            if (!std::isnan(pt_cv[0]) && !std::isnan(pt_cv[1]) && !std::isnan(pt_cv[2])) {
+                Vec3 ray_point(pt_cv[0], pt_cv[1], pt_cv[2]);
+                const auto& points = filtered.getPoints();
+                weights.resize(points.size());
+                float sigma = 0.1f;  // 可根据海参尺寸调整，例如 0.08~0.12
+                float sigma2 = sigma * sigma;
+                for (size_t i = 0; i < points.size(); ++i) {
+                    float dist = (points[i] - ray_point).norm();
+                    weights[i] = std::exp(-dist * dist / (2.0f * sigma2));
+                }
+            }
+        }
+    }
+
+    // 调用位姿估计
+    BoundingBox3D bbox_3d;
+    if (!weights.empty()) {
+        bbox_3d = estimatePoseFromPointCloud(filtered, detection, &weights);
+    } else {
+        bbox_3d = estimatePoseFromPointCloud(filtered, detection);
+    }
     
     // ========== 新增：重心与检测框中心射线点融合 ==========
     if (!frame.xyz_image_.empty()) {
@@ -139,7 +169,8 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
 }
 
 BoundingBox3D PoseEstimator::estimatePoseFromPointCloud(const PointCloud& cloud,
-                                                       const Detection& detection) {
+                                                       const Detection& detection,
+                                                       const std::vector<float>* weights) const {
     BoundingBox3D bbox_3d;
     bbox_3d.confidence = detection.confidence;
     bbox_3d.class_id = detection.class_id;
@@ -149,16 +180,22 @@ BoundingBox3D PoseEstimator::estimatePoseFromPointCloud(const PointCloud& cloud,
         return bbox_3d;
     }
 
-    // 步骤 1: 计算重心 → 位置
-    bbox_3d.center = cloud.getCentroid();
+    // 位置：加权或普通重心
+    if (weights && weights->size() == cloud.size()) {
+        bbox_3d.center = cloud.getWeightedCentroid(*weights);
+    } else {
+        bbox_3d.center = cloud.getCentroid();
+    }
 
-    // 步骤 2: 计算主轴 → 朝向
-    Vec3 principal_axis = cloud.getPrincipalAxis();
+    // 主轴：加权或普通 PCA
+    Vec3 principal_axis;
+    if (weights && weights->size() == cloud.size()) {
+        principal_axis = cloud.getWeightedPrincipalAxis(*weights);
+    } else {
+        principal_axis = cloud.getPrincipalAxis();
+    }
 
-    // 步骤 3: 构造旋转矩阵
     bbox_3d.rotation = computeRotation(principal_axis);
-
-    // 步骤 4: 计算尺寸
     auto dims = cloud.getDimensions();
     bbox_3d.dimensions = Vec3(dims[0], dims[1], dims[2]);
 

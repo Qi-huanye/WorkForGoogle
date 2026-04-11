@@ -129,12 +129,7 @@ PointCloud PointCloud::removeOutliersRadius(float radius, int min_neighbors) con
                      << "), skipping radius outlier removal to avoid performance issues";
         return *this;
     }
-
-    typedef nanoflann::KDTreeSingleIndexAdaptor<
-        nanoflann::L2_Simple_Adaptor<double, PointCloudAdaptor>,
-        PointCloudAdaptor,
-        3
-    > KDTree;
+    auto start = std::chrono::high_resolution_clock::now();
 
     PointCloudAdaptor adaptor(points_);
     // 使用稍大的 leaf_max_size 加快构建，对搜索精度影响很小
@@ -158,10 +153,9 @@ PointCloud PointCloud::removeOutliersRadius(float radius, int min_neighbors) con
             filtered.addPoint(points_[i]);
         }
     }
+        auto end = std::chrono::high_resolution_clock::now();
+    double elapsed_ms = std::chrono::duration<double, std::milli>(end - start).count();
 
-    LOG(INFO) << "Radius outlier removal: " << points_.size()
-              << " -> " << filtered.size() << " (r=" << radius
-              << ", min_pts=" << min_neighbors << ")";
     return filtered;
 }
 
@@ -188,8 +182,60 @@ PointCloud PointCloud::voxelDownsample(float voxel_size) const {
         center /= static_cast<double>(pts_in_voxel.size());
         downsampled.addPoint(center);
     }
-    LOG(INFO) << "Voxel downsampling: " << points_.size() << " -> " << downsampled.size();
     return downsampled;
+}
+
+Vec3 PointCloud::getWeightedCentroid(const std::vector<float>& weights) const {
+    if (points_.empty() || weights.size() != points_.size()) {
+        LOG(ERROR) << "Invalid input for weighted centroid";
+        return getCentroid();
+    }
+    double sum_w = 0.0;
+    Vec3 weighted_sum = Vec3::Zero();
+    for (size_t i = 0; i < points_.size(); ++i) {
+        weighted_sum += weights[i] * points_[i];
+        sum_w += weights[i];
+    }
+    if (sum_w < 1e-6) {
+        LOG(WARNING) << "Sum of weights near zero, using unweighted centroid";
+        return getCentroid();
+    }
+    return weighted_sum / sum_w;
+}
+
+Mat33 PointCloud::getWeightedCovariance(const std::vector<float>& weights) const {
+    if (points_.size() < 2 || weights.size() != points_.size()) {
+        LOG(ERROR) << "Insufficient points or weight size mismatch for weighted covariance";
+        return getCovariance();
+    }
+    Vec3 centroid = getWeightedCentroid(weights);
+    double sum_w = 0.0;
+    Mat33 cov = Mat33::Zero();
+    for (size_t i = 0; i < points_.size(); ++i) {
+        Vec3 p = points_[i] - centroid;
+        cov += weights[i] * (p * p.transpose());
+        sum_w += weights[i];
+    }
+    if (sum_w < 1e-6) {
+        LOG(WARNING) << "Sum of weights near zero, using unweighted covariance";
+        return getCovariance();
+    }
+    cov /= sum_w;
+    return cov;
+}
+
+Vec3 PointCloud::getWeightedPrincipalAxis(const std::vector<float>& weights) const {
+    if (points_.size() < 3) {
+        LOG(ERROR) << "Need at least 3 points for weighted PCA";
+        return getPrincipalAxis();
+    }
+    Mat33 cov = getWeightedCovariance(weights);
+    Eigen::SelfAdjointEigenSolver<Mat33> solver(cov);
+    if (solver.info() != Eigen::Success) {
+        LOG(ERROR) << "Weighted PCA eigenvalue decomposition failed";
+        return getPrincipalAxis();
+    }
+    return solver.eigenvectors().col(2);
 }
 
 } // namespace sea_cucumber_detect

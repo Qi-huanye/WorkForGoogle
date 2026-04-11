@@ -287,7 +287,7 @@ int main(int argc, char* argv[]) {
             uint64_t timestamp = std::chrono::system_clock::now().time_since_epoch().count() / 1000;
 
             // *** 调用海参检测器（主线程，不阻塞显示） ***
-            CucumberDetectionResult result = detector.processFrame(color_mat, depth_mat, timestamp);
+            CucumberDetectionResult result = detector.processFrame(color_mat, depth_mat, depth_frame, timestamp);
 
             // 绘制检测结果
             draw_detection_on_image(color_mat, result);

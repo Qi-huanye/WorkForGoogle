@@ -3,6 +3,7 @@
 #define DETECT_POINTCLOUD_H
 
 #include "sea_cucumber_detect/common_include.h"
+#include "sea_cucumber_detect/nanoflann.hpp"  // 用于 KD-Tree 实现
 
 namespace sea_cucumber_detect {
 
@@ -26,6 +27,13 @@ public:
         }
         template <class BBOX> bool kdtree_get_bbox(BBOX&) const { return false; }
     };
+
+    typedef nanoflann::KDTreeSingleIndexAdaptor<
+        nanoflann::L2_Simple_Adaptor<double, PointCloudAdaptor>,
+        PointCloudAdaptor,
+        3
+    > KDTree;
+
     typedef std::shared_ptr<PointCloud> PointCloudPtr;
 
     PointCloud() = default;
@@ -215,6 +223,11 @@ public:
      * @return PointCloud 下采样后的点云（返回新对象）
      */
     PointCloud voxelDownsample(float voxel_size) const;
+
+        // ============ 加权统计方法 ============
+    Vec3 getWeightedCentroid(const std::vector<float>& weights) const;
+    Mat33 getWeightedCovariance(const std::vector<float>& weights) const;
+    Vec3 getWeightedPrincipalAxis(const std::vector<float>& weights) const;
 
 private:
     std::vector<Vec3> points_;

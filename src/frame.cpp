@@ -2,6 +2,15 @@
 
 namespace sea_cucumber_detect {
 
+namespace {
+
+inline cv::Vec3f makeNaNPoint() {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    return cv::Vec3f(nan, nan, nan);
+}
+
+}  // namespace
+
 // ============ 构造函数 ============
 
 Frame::Frame() {}
@@ -29,6 +38,21 @@ Frame::FramePtr Frame::CreateFrame(long id,
     frame->frame_sequence_number_ = id;
     // 自动计算点云
     frame->computePointCloud(camera);
+    return frame;
+}
+
+Frame::FramePtr Frame::CreateFrame(long id,
+                                   uint64_t timestamp_us,
+                                   const cv::Mat& rgb_img,
+                                   const cv::Mat& depth_img,
+                                   const rs2::depth_frame& depth_frame,
+                                   const Camera& camera,
+                                   bool is_aligned) {
+    auto frame = std::make_shared<Frame>(id, timestamp_us, rgb_img, depth_img);
+    frame->is_rgb_depth_aligned_ = is_aligned;
+    frame->frame_sequence_number_ = id;
+    frame->depth_timestamp_us_ = static_cast<uint64_t>(depth_frame.get_timestamp() * 1000.0);
+    frame->computePointCloud(depth_frame, camera);
     return frame;
 }
 
@@ -67,11 +91,7 @@ bool Frame::computePointCloud(const Camera& camera) {
             // 检查深度有效性
             if (!camera.isDepthValidPixel(x, y, depth_m)) {
                 // 设置为NaN表示无效点
-                xyz_image_.at<cv::Vec3f>(y, x) = cv::Vec3f(
-                    std::numeric_limits<float>::quiet_NaN(),
-                    std::numeric_limits<float>::quiet_NaN(),
-                    std::numeric_limits<float>::quiet_NaN()
-                );
+                xyz_image_.at<cv::Vec3f>(y, x) = makeNaNPoint();
                 continue;
             }
 
@@ -85,6 +105,58 @@ bool Frame::computePointCloud(const Camera& camera) {
 
             // 存储3D点
             xyz_image_.at<cv::Vec3f>(y, x) = cv::Vec3f(x_cam, y_cam, z_cam);
+        }
+    }
+
+    pointcloud_computed_ = true;
+    return true;
+}
+
+bool Frame::computePointCloud(const rs2::depth_frame& depth_frame, const Camera& camera) {
+    if (!depth_frame) {
+        LOG(ERROR) << "RealSense depth frame is invalid!";
+        return false;
+    }
+
+    const int width = depth_frame.get_width();
+    const int height = depth_frame.get_height();
+
+    if (width <= 0 || height <= 0) {
+        LOG(ERROR) << "Invalid RealSense depth frame size: " << width << "x" << height;
+        return false;
+    }
+
+    if (!depth_img_.empty() && (depth_img_.cols != width || depth_img_.rows != height)) {
+        LOG(WARNING) << "Depth image size and RealSense frame size mismatch: cv::Mat="
+                     << depth_img_.cols << "x" << depth_img_.rows
+                     << ", rs2=" << width << "x" << height;
+    }
+
+    xyz_image_ = cv::Mat(height, width, CV_32FC3);
+
+    rs2::pointcloud pc;
+    rs2::points points = pc.calculate(depth_frame);
+    const rs2::vertex* vertices = points.get_vertices();
+
+    if (vertices == nullptr) {
+        LOG(ERROR) << "Failed to access RealSense point cloud vertices";
+        xyz_image_.release();
+        pointcloud_computed_ = false;
+        return false;
+    }
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const int idx = y * width + x;
+            const rs2::vertex& v = vertices[idx];
+
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+                !camera.isDepthValidPixel(x, y, v.z)) {
+                xyz_image_.at<cv::Vec3f>(y, x) = makeNaNPoint();
+                continue;
+            }
+
+            xyz_image_.at<cv::Vec3f>(y, x) = cv::Vec3f(v.x, v.y, v.z);
         }
     }
 

@@ -97,6 +97,56 @@ CucumberDetectionResult SeaCucumberDetector::processFrame(
     return best_result;
 }
 
+CucumberDetectionResult SeaCucumberDetector::processFrame(
+    const cv::Mat& rgb_image,
+    const cv::Mat& depth_image,
+    const rs2::depth_frame& depth_frame,
+    uint64_t timestamp_us) {
+
+    if (!initialized_) {
+        LOG(ERROR) << "Detector not initialized";
+        return CucumberDetectionResult{};
+    }
+
+    auto start_time = std::chrono::high_resolution_clock::now();
+
+    static unsigned long frame_id = 0;
+    auto frame = Frame::CreateFrame(frame_id++, timestamp_us, rgb_image, depth_image,
+                                    depth_frame, camera_, true);
+    last_frame_ = *frame;
+
+    // 2. 运行 YOLO 检测
+    last_detections_ = detectYOLO(*frame);
+
+    if (last_detections_.empty()) {
+        return CucumberDetectionResult{};
+    }
+
+    // 3. 估计所有检测框的 3D 位姿
+    last_poses_ = estimatePoses(*frame, last_detections_);
+
+    // 4. 选择置信度最高的海参
+    CucumberDetectionResult best_result;
+    float max_confidence = -1.0f;
+
+    for (size_t i = 0; i < last_detections_.size() && i < last_poses_.size(); ++i) {
+        float conf = last_detections_[i].confidence;
+        if (conf > max_confidence) {
+            max_confidence = conf;
+            best_result = convertResult(last_detections_[i], last_poses_[i], timestamp_us);
+        }
+    }
+
+    // 5. 计时
+    auto end_time = std::chrono::high_resolution_clock::now();
+    double elapsed_ms = std::chrono::duration<double, std::milli>(end_time - start_time).count();
+
+    total_frames_++;
+    total_detections_ += last_detections_.size();
+    total_time_ms_ += elapsed_ms;
+    return best_result;
+}
+
 // ============ 内部处理 ============
 
 std::vector<Detection> SeaCucumberDetector::detectYOLO(const Frame& frame) {

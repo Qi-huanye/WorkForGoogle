@@ -98,10 +98,12 @@ public:
      *
      * @param cloud 经过清理的点云
      * @param detection 原始 2D 检测框（用于获取置信度和类别）
+     * @param weights 每个点的权重（可选）
      * @return BoundingBox3D 3D 位姿和检测框
      */
     BoundingBox3D estimatePoseFromPointCloud(const PointCloud& cloud,
-                                            const Detection& detection);
+                                        const Detection& detection,
+                                        const std::vector<float>* weights = nullptr) const;
 
     /**
      * @brief 设置离群点去除参数（半径法）
@@ -155,7 +157,7 @@ private:
     /**
      * @brief 计算旋转矩阵：使主轴作为 Z 轴
      */
-    SO3 computeRotation(const Vec3& principal_axis);
+    SO3 computeRotation(const Vec3& principal_axis) const;
 };
 
 }  // namespace sea_cucumber_detect
