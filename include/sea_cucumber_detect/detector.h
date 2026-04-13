@@ -116,8 +116,7 @@ namespace sea_cucumber_detect{
             int offset_x = offset.x;
             int offset_y = offset.y;
 
-            // 输出形状假设为 [batch, channels, anchors] 或类似结构
-            // 我们根据 channels 维度判断输出格式
+            // 输出形状为 [batch, channels, anchors] 类似结构
             int batch = output_dims.d[0];
             int channels = output_dims.d[1];
             int num_anchors = 1;
@@ -158,48 +157,6 @@ namespace sea_cucumber_detect{
                     }
                 }
             }
-            else if (channels == 84) {
-                // 多类格式（如 COCO 80 类）: [x, y, w, h, 80 class scores] * anchors
-                for (int i = 0; i < num_anchors; ++i) {
-                    float xc = output_data[0 * num_anchors + i];
-                    float yc = output_data[1 * num_anchors + i];
-                    float bw = output_data[2 * num_anchors + i];
-                    float bh = output_data[3 * num_anchors + i];
-
-                    // 找出最大类别得分及类别ID
-                    float max_score = 0.0f;
-                    int class_id = -1;
-                    for (int c = 0; c < 80; ++c) {
-                        float score = output_data[(4 + c) * num_anchors + i];
-                        if (score > max_score) {
-                            max_score = score;
-                            class_id = c;
-                        }
-                    }
-
-                    if (max_score < conf_threshold)
-                        continue;
-
-                    float xc_orig = (xc - offset_x) / scale;
-                    float yc_orig = (yc - offset_y) / scale;
-                    float bw_orig = bw / scale;
-                    float bh_orig = bh / scale;
-
-                    int x1 = static_cast<int>(xc_orig - bw_orig * 0.5f);
-                    int y1 = static_cast<int>(yc_orig - bh_orig * 0.5f);
-                    int x2 = static_cast<int>(xc_orig + bw_orig * 0.5f);
-                    int y2 = static_cast<int>(yc_orig + bh_orig * 0.5f);
-
-                    x1 = std::max(0, std::min(img_w, x1));
-                    y1 = std::max(0, std::min(img_h, y1));
-                    x2 = std::max(0, std::min(img_w, x2));
-                    y2 = std::max(0, std::min(img_h, y2));
-
-                    if (x2 > x1 && y2 > y1) {
-                        detections.push_back({x1, y1, x2, y2, max_score, class_id});
-                    }
-                }
-            }
             else {
                 std::cerr << "警告：未知输出通道数 " << channels << "，跳过" << std::endl;
                 return {};
@@ -207,16 +164,6 @@ namespace sea_cucumber_detect{
 
             applyNMS(detections, iou_threshold);
             return detections;
-        }
-
-        static void drawDetections(cv::Mat& image, const std::vector<Detection>& detections) {
-            for (const auto& det : detections) {
-                cv::rectangle(image, cv::Point(det.x_min, det.y_min),
-                            cv::Point(det.x_max, det.y_max), cv::Scalar(0, 255, 0), 2);
-                std::string label = cv::format("%.2f", det.confidence);
-                cv::putText(image, label, cv::Point(det.x_min, std::max(0, det.y_min - 5)),
-                            cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(0, 255, 0), 2);
-            }
         }
 
     private:

@@ -7,42 +7,13 @@
 #include "sea_cucumber_detect/camera.h"
 #include "sea_cucumber_detect/pointcloud.h"
 #include "sea_cucumber_detect/type.h"
+#include "sea_cucumber_detect/type.h"
 
 namespace sea_cucumber_detect {
 
-/**
- * @struct CoordinateAxes
- * @brief 坐标轴向量
- */
-struct CoordinateAxes {
-    Vec3 x_axis;  ///< X轴方向
-    Vec3 y_axis;  ///< Y轴方向
-    Vec3 z_axis;  ///< Z轴方向
-};
-
-/**
- * @struct BoundingBox3D
- * @brief 3D 检测框和海参位姿
- *
- * 存储海参的 3D 位置、朝向和尺寸
- */
+struct CoordinateAxes;
 struct Frame;
-struct BoundingBox3D {
-    Vec3 center;              ///< 海参中心位置（相机坐标或世界坐标）
-    Vec3 dimensions;          ///< 物体尺寸：[length, width, height]（米）
-    SO3 rotation;             ///< 旋转矩阵（海参主轴方向作为 Z 轴）
-    float confidence;         ///< 检测置信度 [0, 1]
-    int class_id;             ///< 类别 ID
-
-    /**
-     * @brief 获取完整的 6D 位姿（SE3）
-     *
-     * @return SE3 包含旋转和平移的变换矩阵
-     */
-    SE3 getPose() const {
-        return SE3(rotation, center);
-    }
-};
+struct BoundingBox3D;
 
 /**
  * @class PoseEstimator
@@ -157,7 +128,7 @@ private:
     /**
      * @brief 计算旋转矩阵：使主轴作为 Z 轴
      */
-    SO3 computeRotation(const Vec3& principal_axis) const;
+    SO3 computeRotation(const std::vector<Vec3>& principal_axes) const;
 };
 
 }  // namespace sea_cucumber_detect

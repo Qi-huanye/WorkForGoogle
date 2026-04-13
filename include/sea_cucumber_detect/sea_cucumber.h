@@ -14,26 +14,7 @@
 
 namespace sea_cucumber_detect {
 
-/**
- * @struct CucumberDetectionResult
- * @brief 海参检测和位姿估计的完整结果
- *
- * 包含单个海参的位置、姿态和置信度
- * 用于传递给机械臂控制系统
- */
-struct CucumberDetectionResult {
-    bool valid = false;                  ///< 结果是否有效
-    Vec3 position;                       ///< 海参中心位置（米，相机坐标系）
-    Eigen::Quaterniond quaternion;       ///< 海参姿态四元数 (w, x, y, z)
-    double confidence = 0.0;             ///< 检测置信度 [0, 1]
-    uint64_t timestamp_us = 0;           ///< 时间戳（微秒）
-
-    // ============ 坐标系信息（用于可视化）============
-    Vec3 x_axis = Vec3::Zero();          ///< X轴方向（相机坐标系）
-    Vec3 y_axis = Vec3::Zero();          ///< Y轴方向（相机坐标系）
-    Vec3 z_axis = Vec3::Zero();          ///< Z轴方向（相机坐标系）
-
-};
+    struct CucumberDetectionResult;
 
 /**
  * @class SeaCucumberDetector

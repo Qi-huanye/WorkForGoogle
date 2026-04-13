@@ -19,11 +19,6 @@ using namespace sea_cucumber_detect;
 
 // ============ 显示线程相关数据结构 ============
 
-struct DisplayFrame {
-    cv::Mat rgb;
-    std::vector<CucumberDetectionResult> results;
-};
-
 /**
  * @brief 显示线程工作函数
  * 处理所有UI相关操作（imshow、waitKey），避免阻塞检测线程

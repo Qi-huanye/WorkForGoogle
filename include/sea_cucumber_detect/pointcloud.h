@@ -4,9 +4,11 @@
 
 #include "sea_cucumber_detect/common_include.h"
 #include "sea_cucumber_detect/nanoflann.hpp"  // 用于 KD-Tree 实现
+#include "sea_cucumber_detect/type.h"
 
 namespace sea_cucumber_detect {
 
+struct PointCloudAdaptor;  // 前向声明
 /**
  * @class PointCloud
  * @brief 点云处理类
@@ -16,17 +18,6 @@ namespace sea_cucumber_detect {
  */
 class PointCloud {
 public:
-
-    // 构建 KD-Tree 适配器
-    struct PointCloudAdaptor {
-        const std::vector<Vec3>& points;
-        PointCloudAdaptor(const std::vector<Vec3>& pts) : points(pts) {}
-        inline size_t kdtree_get_point_count() const { return points.size(); }
-        inline double kdtree_get_pt(const size_t idx, const size_t dim) const {
-            return points[idx](dim);
-        }
-        template <class BBOX> bool kdtree_get_bbox(BBOX&) const { return false; }
-    };
 
     typedef nanoflann::KDTreeSingleIndexAdaptor<
         nanoflann::L2_Simple_Adaptor<double, PointCloudAdaptor>,
@@ -134,24 +125,17 @@ public:
      */
     std::vector<Vec3> getPrincipalAxes() const;
 
-    /**
-     * @brief 计算主轴方向（最大特征向量）
-     *
-     * 这是物体的"长轴"方向，可用作朝向估计
-     *
-     * @return Vec3 单位向量，表示主轴方向
-     */
-    Vec3 getPrincipalAxis() const {
-        auto axes = getPrincipalAxes();
-        return axes.empty() ? Vec3::Zero() : axes[0];
-    }
+    // ============ 加权统计方法 ============
+    Vec3 getWeightedCentroid(const std::vector<float>& weights) const;
+    Mat33 getWeightedCovariance(const std::vector<float>& weights) const;
+    std::vector<Vec3> getWeightedPrincipalAxes(const std::vector<float>& weights) const;
 
     /**
      * @brief 计算物体沿主轴方向的长度
      *
      * 将所有点投影到主轴上，返回投影范围
      *
-     * @param axis 投影轴方向（通常是 getPrincipalAxis()）
+     * @param axis 投影轴方向
      * @return float 沿轴方向的长度（米）
      */
     float getSize(const Vec3& axis) const;
@@ -164,16 +148,6 @@ public:
      * @return std::array<float, 3> [长, 宽, 高]
      */
     std::array<float, 3> getDimensions() const;
-
-    /**
-     * @brief 计算点云的包围盒（AABB）
-     *
-     * @return struct { Vec3 min; Vec3 max; } 最小和最大坐标
-     */
-    struct AABB {
-        Vec3 min, max;
-    };
-    AABB getAABB() const;
 
     // ============ 点云处理 ============
 
@@ -203,17 +177,6 @@ public:
     PointCloud removeOutliersRadius(float radius, int min_neighbors) const;
 
     /**
-     * @brief 深度范围滤波
-     *
-     * 保留深度在 [min_z, max_z] 范围内的点
-     *
-     * @param min_z 最小深度（米）
-     * @param max_z 最大深度（米）
-     * @return PointCloud 滤波后的点云（返回新对象）
-     */
-    PointCloud filterByDepth(float min_z, float max_z) const;
-
-    /**
      * @brief 体素下采样
      *
      * 将点云分成边长为 voxel_size 的立方体，每个立方体内保留一个点
@@ -223,11 +186,6 @@ public:
      * @return PointCloud 下采样后的点云（返回新对象）
      */
     PointCloud voxelDownsample(float voxel_size) const;
-
-        // ============ 加权统计方法 ============
-    Vec3 getWeightedCentroid(const std::vector<float>& weights) const;
-    Mat33 getWeightedCovariance(const std::vector<float>& weights) const;
-    Vec3 getWeightedPrincipalAxis(const std::vector<float>& weights) const;
 
 private:
     std::vector<Vec3> points_;

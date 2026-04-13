@@ -20,7 +20,7 @@ public:
     Camera();
 
     /**
-     * @brief 从 IntrinsicParams 构造（推荐）
+     * @brief 从 IntrinsicParams 构造
      *
      * @param rgb_intrinsics RGB相机内参
      * @param depth_intrinsics 深度相机内参
@@ -32,10 +32,6 @@ public:
            const SE3& T_rgb_to_depth = SE3(),
            float depth_scale = 0.001f);
 
-    // ============ 旧版本兼容的成员变量 ============
-    // double fx_ = 0, fy_ = 0, cx_ = 0, cy_ = 0, baseline_ = 0;           ///< RGB相机参数
-    // double fx_depth_ = 0, fy_depth_ = 0, cx_depth_ = 0, cy_depth_ = 0, baseline_depth_ = 0;  ///< 深度相机参数
-    // std::vector<double> dist_coeffs_ = {0};                             ///< 畸变参数
     SE3 pose_;                                                          ///< 外参
     SE3 pose_inv_;                                                      ///< 外参的逆
     double depth_scale_ = 0.001;                                        ///< 毫米转米缩放因子
@@ -73,24 +69,6 @@ public:
      * @return bool 是否有效
      */
     bool isDepthValidPixel(int x, int y, float depth_value) const;
-
-    /**
-     * @brief 深度值滤波（去除极值、噪声）
-     *
-     * @param raw_depth 原始深度值（米）
-     * @return float 滤波后的深度值，若无效则返回-1
-     */
-    float filterDepth(float raw_depth) const;
-
-    /**
-     * @brief 转换深度值：从原始值到实际距离（米）
-     *
-     * @param raw_depth 原始深度值（通常是16位整数）
-     * @return double 距离（米）
-     */
-    inline double depth_to_meters(uint16_t raw_depth) const {
-        return raw_depth * depth_scale_;
-    }
 
     // ============ 获取相机参数 ============
 
@@ -152,23 +130,6 @@ public:
      * @return bool 所有内参是否有效
      */
     bool isCalibrated() const;
-
-    // ============ 坐标变换函数 ============
-
-    /**
-     * @brief RGB像素 + 深度像素值 → 世界坐标（RGB-D相机专用）
-     *
-     * @param rgb_pixel RGB图像中的像素坐标
-     * @param depth_pixel 深度图像中的像素坐标
-     * @param depth_value 深度值（米）
-     * @param T_c_w 世界到相机的变换
-     * @return Vec3 世界坐标系下的3D点
-     */
-    Vec3 depthPixelToWorldPoint(const Vec2& rgb_pixel,
-                               const Vec2& depth_pixel,
-                               float depth_value,
-                               const SE3& T_c_w);
-
 
 };  // class Camera
 

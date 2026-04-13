@@ -3,6 +3,7 @@
 #define DETECT_TYPES_H
 
 #include "sea_cucumber_detect/common_include.h"
+#include "sea_cucumber_detect/nanoflann.hpp"
 
 namespace sea_cucumber_detect {
 
@@ -129,6 +130,76 @@ namespace sea_cucumber_detect {
             return x >= 0 && x < width && y >= 0 && y < height;
         }
 
+    };
+
+        // 构建 KD-Tree 适配器
+    struct PointCloudAdaptor {
+        const std::vector<Vec3>& points;
+        PointCloudAdaptor(const std::vector<Vec3>& pts) : points(pts) {}
+        inline size_t kdtree_get_point_count() const { return points.size(); }
+        inline double kdtree_get_pt(const size_t idx, const size_t dim) const {
+            return points[idx](dim);
+        }
+        template <class BBOX> bool kdtree_get_bbox(BBOX&) const { return false; }
+    };
+
+    /**
+     * @struct BoundingBox3D
+     * @brief 3D 检测框和海参位姿
+     *
+     * 存储海参的 3D 位置、朝向和尺寸
+     */
+    struct BoundingBox3D {
+        Vec3 center;              ///< 海参中心位置（相机坐标或世界坐标）
+        Vec3 dimensions;          ///< 物体尺寸：[length, width, height]（米）
+        SO3 rotation;             ///< 旋转矩阵（海参主轴方向作为 Z 轴）
+        float confidence;         ///< 检测置信度 [0, 1]
+        int class_id;             ///< 类别 ID
+
+        /**
+         * @brief 获取完整的 6D 位姿（SE3）
+         *
+         * @return SE3 包含旋转和平移的变换矩阵
+         */
+        SE3 getPose() const {
+            return SE3(rotation, center);
+        }
+    };
+
+    /**
+     * @struct CoordinateAxes
+     * @brief 坐标轴向量
+     */
+    struct CoordinateAxes {
+        Vec3 x_axis;  ///< X轴方向
+        Vec3 y_axis;  ///< Y轴方向
+        Vec3 z_axis;  ///< Z轴方向
+    };
+
+    /**
+     * @struct CucumberDetectionResult
+     * @brief 海参检测和位姿估计的完整结果
+     *
+     * 包含单个海参的位置、姿态和置信度
+     * 用于传递给机械臂控制系统
+     */
+    struct CucumberDetectionResult {
+        bool valid = false;                  ///< 结果是否有效
+        Vec3 position;                       ///< 海参中心位置（米，相机坐标系）
+        Eigen::Quaterniond quaternion;       ///< 海参姿态四元数 (w, x, y, z)
+        double confidence = 0.0;             ///< 检测置信度 [0, 1]
+        uint64_t timestamp_us = 0;           ///< 时间戳（微秒）
+
+        // ============ 坐标系信息（用于可视化）============
+        Vec3 x_axis = Vec3::Zero();          ///< X轴方向（相机坐标系）
+        Vec3 y_axis = Vec3::Zero();          ///< Y轴方向（相机坐标系）
+        Vec3 z_axis = Vec3::Zero();          ///< Z轴方向（相机坐标系）
+
+    };
+
+    struct DisplayFrame {
+        cv::Mat rgb;
+        std::vector<CucumberDetectionResult> results;
     };
 
 } // namespace sea_cucumber_detect
