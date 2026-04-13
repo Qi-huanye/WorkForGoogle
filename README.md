@@ -13,23 +13,6 @@
 
     海参主轴估计：PCA主轴，主轴作为Z轴
 
-## 系统架构
-
-```
-RealSense 摄像头 (RGB-D)
-    ↓
-Frame（帧管理）
-    ↓
-SeaCucumberDetector（集成控制器）
-    ├── TensorRT推理 (YOLO11 2D检测)
-    ├── 点云处理（离群点去除）
-    └── PoseEstimator（6D位姿→四元数）
-    ↓
-CucumberDetectionResult（位置+四元数+置信度）
-    ↓
-机械臂控制系统（QT上位机）
-```
-
 ## 文件结构
 
 ```
