@@ -257,14 +257,19 @@ int main(int argc, char* argv[]) {
 
         size_t frame_count = 0;
         auto loop_start_time = std::chrono::high_resolution_clock::now();
+        rs2::align align_to_color(RS2_STREAM_COLOR);
 
         while (display_running) {
             auto frame_start = std::chrono::high_resolution_clock::now();
 
-            // 等待 RGB-D 帧对
+            // 等待原始帧
             rs2::frameset frames = pipe.wait_for_frames();
-            rs2::frame color_frame = frames.get_color_frame();
-            rs2::depth_frame depth_frame = frames.get_depth_frame();
+            
+            // *** 关键修改：对齐到 RGB 流 ***
+            rs2::frameset aligned_frames = align_to_color.process(frames);
+            
+            rs2::frame color_frame = aligned_frames.get_color_frame();
+            rs2::depth_frame depth_frame = aligned_frames.get_depth_frame();
 
             if (!color_frame || !depth_frame) continue;
 

@@ -54,9 +54,10 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
         int cy = (detection.y_min + detection.y_max) / 2;
         float robust_depth = camera.getRobustDepth(frame.depth_img_, cx, cy, 5);
         if (robust_depth > 0) {
-            const IntrinsicParams& intr = camera.getDepthIntrinsics();
-            float x_cam = (cx - intr.cx) * robust_depth / intr.fx;
-            float y_cam = (cy - intr.cy) * robust_depth / intr.fy;
+            // *** 关键修复：使用 RGB 内参，因为 detection 框是基于 RGB 图像的 ***
+            const IntrinsicParams& rgb_intr = camera.getRGBIntrinsics();
+            float x_cam = (cx - rgb_intr.cx) * robust_depth / rgb_intr.fx;
+            float y_cam = (cy - rgb_intr.cy) * robust_depth / rgb_intr.fy;
             Vec3 ray_point(x_cam, y_cam, robust_depth);
 
             const auto& points = filtered.getPoints();
@@ -84,9 +85,10 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
         int cy = (detection.y_min + detection.y_max) / 2;
         float robust_depth = camera.getRobustDepth(frame.depth_img_, cx, cy, 5);
         if (robust_depth > 0) {
-            const IntrinsicParams& intr = camera.getDepthIntrinsics();
-            float x_cam = (cx - intr.cx) * robust_depth / intr.fx;
-            float y_cam = (cy - intr.cy) * robust_depth / intr.fy;
+            // *** 关键修复：使用 RGB 内参，因为 detection 框是基于 RGB 图像的 ***
+            const IntrinsicParams& rgb_intr = camera.getRGBIntrinsics();
+            float x_cam = (cx - rgb_intr.cx) * robust_depth / rgb_intr.fx;
+            float y_cam = (cy - rgb_intr.cy) * robust_depth / rgb_intr.fy;
             Vec3 ray_point(x_cam, y_cam, robust_depth);
 
             if (robust_depth >= depth_filter_min_ && robust_depth <= depth_filter_max_) {
