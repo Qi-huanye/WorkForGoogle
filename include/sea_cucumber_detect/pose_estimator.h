@@ -103,6 +103,24 @@ public:
     }
 
     /**
+     * @brief 设置位姿估计的最小点数
+     *
+     * @param min_points 最小点数
+     */
+    void setMinPointsForPoseEstimation(size_t min_points) {
+        min_points_for_pose_estimation_ = min_points;
+    }
+
+    /**
+     * @brief 设置体素下采样大小
+     *
+     * @param voxel_size 体素大小（米）
+     */
+    void setVoxelSize(float voxel_size) {
+        voxel_size_ = voxel_size;
+    }
+
+    /**
      * @brief 从旋转矩阵获取坐标轴向量
      *
      * @param rotation SO3 旋转矩阵
@@ -117,6 +135,8 @@ private:
     float depth_filter_min_;
     float depth_filter_max_;
     double fusion_ray_weight_ = 0.5;
+    size_t min_points_for_pose_estimation_ = 1500;  ///< 位姿估计最小点数
+    float voxel_size_ = 0.005f;                      ///< 体素下采样大小（米）
 
     /**
      * @brief 从 Frame 和检测框提取点云

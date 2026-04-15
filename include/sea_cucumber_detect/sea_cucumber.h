@@ -186,6 +186,13 @@ public:
      * @return std::vector<CucumberDetectionResult> 所有海参的检测结果
      */
 
+    /**
+     * @brief 获取最后一帧的检测框
+     *
+     * @return std::vector<Detection> 最后的 2D 检测框
+     */
+    std::vector<Detection> getLastDetections() const { return last_detections_; }
+
     // ============ 调试和可视化 ============
 
     /**
@@ -193,11 +200,15 @@ public:
      *
      * @param rgb_image RGB 图像（会被修改）
      * @param results 检测结果向量
+     * @param detections 2D 检测框信息
+     * @param camera 相机模型
      * @param draw_3d 是否绘制 3D 位姿坐标系（可选，需额外计算）
      */
     static void drawResults(cv::Mat& rgb_image,
                            const std::vector<CucumberDetectionResult>& results,
-                           bool draw_3d = false);
+                           const std::vector<Detection>& detections,
+                           const Camera& camera,
+                           bool draw_3d = true);
 
     /**
      * @brief 在 RGB 图像上绘制坐标轴箭头

@@ -43,12 +43,13 @@ void displayWorkerThread(std::queue<DisplayFrame>& display_queue,
         }
 
         if (has_frame) {
-            // 绘制坐标轴
-            if (!frame_to_display.results.empty()) {
-                SeaCucumberDetector::drawCoordinateAxes(frame_to_display.rgb,
-                                                       frame_to_display.results,
-                                                       camera,
-                                                       0.08f);
+            // 绘制检测框和坐标轴
+            if (!frame_to_display.results.empty() || !frame_to_display.detections.empty()) {
+                SeaCucumberDetector::drawResults(frame_to_display.rgb,
+                                               frame_to_display.results,
+                                               frame_to_display.detections,
+                                               camera,
+                                               true);
             }
 
             // 显示图像
@@ -300,6 +301,7 @@ int main(int argc, char* argv[]) {
                     DisplayFrame display_frame;
                     display_frame.rgb = color_mat;
                     display_frame.results.push_back(result);
+                    display_frame.detections = detector.getLastDetections();
                     display_queue.push(display_frame);
                 }
             }

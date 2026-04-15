@@ -70,6 +70,16 @@ public:
      */
     bool isDepthValidPixel(int x, int y, float depth_value) const;
 
+        /**
+     * @brief 从深度图中获取像素的稳健深度值（带局部窗口插值后备）
+     * @param depth_img 深度图 (CV_16UC1, 单位: 原始值，通常为毫米)
+     * @param x 像素x坐标
+     * @param y 像素y坐标
+     * @param window_size 插值搜索窗口大小（奇数，如5）
+     * @return 深度值（米），若完全无效则返回 -1.0f
+     */
+    float getRobustDepth(const cv::Mat& depth_img, int x, int y, int window_size = 5) const;
+
     // ============ 获取相机参数 ============
 
     Vec3 camera2world(const Vec3 &p_c, const SE3 &T_c_w);

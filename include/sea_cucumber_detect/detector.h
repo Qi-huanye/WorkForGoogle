@@ -166,6 +166,13 @@ namespace sea_cucumber_detect{
             return detections;
         }
 
+        static void drawDetections(cv::Mat& image, const std::vector<Detection>& detections) {
+            for (const auto& det : detections) {
+                cv::rectangle(image, cv::Point(det.x_min, det.y_min),
+                            cv::Point(det.x_max, det.y_max), cv::Scalar(0, 255, 0), 2);
+            }
+        }
+
     private:
         void loadEngine(const std::string& engine_path);
         void setupBindings();

@@ -29,6 +29,49 @@ bool Camera::isDepthValidPixel(int x, int y, float depth_value) const {
     return depth_value >= min_depth_ && depth_value <= max_depth_;
 }
 
+// 在 camera2world 函数之后添加：
+
+float Camera::getRobustDepth(const cv::Mat& depth_img, int x, int y, int window_size) const {
+    if (depth_img.empty() || depth_img.type() != CV_16UC1) {
+        return -1.0f;
+    }
+
+    // 1. 尝试直接读取
+    if (x >= 0 && x < depth_img.cols && y >= 0 && y < depth_img.rows) {
+        uint16_t raw = depth_img.at<uint16_t>(y, x);
+        if (raw > 0) {
+            float depth_m = raw * depth_scale_;
+            if (isDepthValidPixel(x, y, depth_m))
+                return depth_m;
+        }
+    }
+
+    // 2. 窗口插值后备（取有效深度的中值）
+    std::vector<float> valid_depths;
+    int half = window_size / 2;
+    for (int dy = -half; dy <= half; ++dy) {
+        for (int dx = -half; dx <= half; ++dx) {
+            int nx = x + dx;
+            int ny = y + dy;
+            if (nx < 0 || nx >= depth_img.cols || ny < 0 || ny >= depth_img.rows)
+                continue;
+            uint16_t raw = depth_img.at<uint16_t>(ny, nx);
+            if (raw == 0) continue;
+            float d = raw * depth_scale_;
+            if (isDepthValidPixel(nx, ny, d))
+                valid_depths.push_back(d);
+        }
+    }
+
+    if (valid_depths.empty())
+        return -1.0f;
+
+    // 中值滤波，抗噪声能力强
+    size_t n = valid_depths.size();
+    std::nth_element(valid_depths.begin(), valid_depths.begin() + n/2, valid_depths.end());
+    return valid_depths[n/2];
+}
+
 // ============ 获取相机参数 ============
 
 bool Camera::isCalibrated() const {

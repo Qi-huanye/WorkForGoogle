@@ -200,6 +200,7 @@ namespace sea_cucumber_detect {
     struct DisplayFrame {
         cv::Mat rgb;
         std::vector<CucumberDetectionResult> results;
+        std::vector<Detection> detections;
     };
 
 } // namespace sea_cucumber_detect

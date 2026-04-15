@@ -10,13 +10,15 @@ nms_threshold: 0.5 # NMS 阈值
 # ============ 点云处理参数 ============
 outlier_radius: 45 # 离群点半径（单位：毫米）
 min_neighbors: 8 # 最小邻居数
+MIN_POINTS_FOR_POSE_ESTIMATION: 1500 # 位姿估计最小点数
+voxel_size: 0.004 # 体素下采样大小（单位：米） 
 
 # ============ 深度图有效范围 ============
 min_depth: 0.1 # 最小深度（单位：米）
 max_depth: 10.0 # 最大深度（单位：米）
 
 # ============ 位置融合参数 ============
-fusion_ray_weight: 0.6 # 位姿计算权重（点云重心+detection框重心）
+fusion_ray_weight: 1 # 位姿计算权重（点云重心+detection框重心）
 
 # ============ RGB-D 摄像头配置 ============
 rgb_width: 640

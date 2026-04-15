@@ -14,10 +14,16 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
         return {Vec3::Zero(), Vec3::Zero(), SO3(), detection.confidence, detection.class_id};
     }
 
+    // 检查点云数量是否满足最小要求
+    if (cloud.size() < min_points_for_pose_estimation_) {
+        LOG(WARNING) << "Too few points for pose estimation: " << cloud.size()
+                     << " < " << min_points_for_pose_estimation_;
+        return {Vec3::Zero(), Vec3::Zero(), SO3(), detection.confidence, detection.class_id};
+    }
+
     // ========== 优化：体素下采样 ==========
-    const float voxel_size = 0.005f;  // 5mm
     if (cloud.size() > 500) {
-        cloud = cloud.voxelDownsample(voxel_size);
+        cloud = cloud.voxelDownsample(voxel_size_);
     }
 
     // 步骤 2: 去除离群点（仅当点数在合理范围内
@@ -31,8 +37,8 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
         filtered = cloud;
     }
     else{
-        filtered = cloud.removeOutliersRadius(outlier_radius_, outlier_min_neighbors_);
-        //filtered = cloud;
+        //filtered = cloud.removeOutliersRadius(outlier_radius_, outlier_min_neighbors_);
+        filtered = cloud;
         //filtered = cloud.removeOutliers(20, 2.0f);   // K=20, 标准差倍数=2.0
     }
 
@@ -43,21 +49,23 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
 
     // 步骤 3:计算权重（基于 ray_point）
     std::vector<float> weights;
-    if (!frame.xyz_image_.empty()) {
+    if (!frame.depth_img_.empty()) {
         int cx = (detection.x_min + detection.x_max) / 2;
         int cy = (detection.y_min + detection.y_max) / 2;
-        if (cx >= 0 && cx < frame.xyz_image_.cols && cy >= 0 && cy < frame.xyz_image_.rows) {
-            cv::Vec3f pt_cv = frame.xyz_image_.at<cv::Vec3f>(cy, cx);
-            if (!std::isnan(pt_cv[0]) && !std::isnan(pt_cv[1]) && !std::isnan(pt_cv[2])) {
-                Vec3 ray_point(pt_cv[0], pt_cv[1], pt_cv[2]);
-                const auto& points = filtered.getPoints();
-                weights.resize(points.size());
-                float sigma = 0.15f;  // 可根据海参尺寸调整，例如 0.08~0.12
-                float sigma2 = sigma * sigma;
-                for (size_t i = 0; i < points.size(); ++i) {
-                    float dist = (points[i] - ray_point).norm();
-                    weights[i] = std::exp(-dist * dist / (2.0f * sigma2));
-                }
+        float robust_depth = camera.getRobustDepth(frame.depth_img_, cx, cy, 5);
+        if (robust_depth > 0) {
+            const IntrinsicParams& intr = camera.getDepthIntrinsics();
+            float x_cam = (cx - intr.cx) * robust_depth / intr.fx;
+            float y_cam = (cy - intr.cy) * robust_depth / intr.fy;
+            Vec3 ray_point(x_cam, y_cam, robust_depth);
+
+            const auto& points = filtered.getPoints();
+            weights.resize(points.size());
+            float sigma = 0.15f;
+            float sigma2 = sigma * sigma;
+            for (size_t i = 0; i < points.size(); ++i) {
+                float dist = (points[i] - ray_point).norm();
+                weights[i] = std::exp(-dist * dist / (2.0f * sigma2));
             }
         }
     }
@@ -71,23 +79,19 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
     }
     
     // ========== 新增：重心与检测框中心射线点融合 ==========
-    if (!frame.xyz_image_.empty()) {
-        // 计算检测框中心像素坐标
+    if (!frame.depth_img_.empty()) {
         int cx = (detection.x_min + detection.x_max) / 2;
         int cy = (detection.y_min + detection.y_max) / 2;
-        
-        // 边界检查
-        if (cx >= 0 && cx < frame.xyz_image_.cols && cy >= 0 && cy < frame.xyz_image_.rows) {
-            cv::Vec3f pt_cv = frame.xyz_image_.at<cv::Vec3f>(cy, cx);
-            if (!std::isnan(pt_cv[0]) && !std::isnan(pt_cv[1]) && !std::isnan(pt_cv[2])) {
-                Vec3 ray_point(pt_cv[0], pt_cv[1], pt_cv[2]);
-                
-                // 可选：对射线点深度做范围检查
-                if (ray_point(2) >= depth_filter_min_ && ray_point(2) <= depth_filter_max_) {
-                    // 加权平均：ray_weight * ray_point + (1 - ray_weight) * centroid
-                    float centroid_weight = 1.0f - fusion_ray_weight_;
-                    bbox_3d.center = fusion_ray_weight_ * ray_point + centroid_weight * bbox_3d.center;
-                }
+        float robust_depth = camera.getRobustDepth(frame.depth_img_, cx, cy, 5);
+        if (robust_depth > 0) {
+            const IntrinsicParams& intr = camera.getDepthIntrinsics();
+            float x_cam = (cx - intr.cx) * robust_depth / intr.fx;
+            float y_cam = (cy - intr.cy) * robust_depth / intr.fy;
+            Vec3 ray_point(x_cam, y_cam, robust_depth);
+
+            if (robust_depth >= depth_filter_min_ && robust_depth <= depth_filter_max_) {
+                float centroid_weight = 1.0f - fusion_ray_weight_;
+                bbox_3d.center = fusion_ray_weight_ * ray_point + centroid_weight * bbox_3d.center;
             }
         }
     }

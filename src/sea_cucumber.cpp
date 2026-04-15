@@ -1,4 +1,5 @@
 #include "sea_cucumber_detect/sea_cucumber.h"
+#include "sea_cucumber_detect/config.h"
 #include <chrono>
 
 namespace sea_cucumber_detect {
@@ -34,6 +35,19 @@ bool SeaCucumberDetector::initialize(const std::string& engine_path,
         // 初始化位姿估计器
         pose_estimator_.setOutlierParams(0.05f, 10);
         pose_estimator_.setDepthFilterRange(0.3f, 10.0f);
+
+        // 从配置文件读取位姿估计参数（带默认值）
+        try {
+            size_t min_points = static_cast<size_t>(Config::Get<int>("MIN_POINTS_FOR_POSE_ESTIMATION"));
+            float voxel_size = static_cast<float>(Config::Get<double>("voxel_size"));
+            pose_estimator_.setMinPointsForPoseEstimation(min_points);
+            pose_estimator_.setVoxelSize(voxel_size);
+            LOG(INFO) << "Pose estimator configured: min_points=" << min_points
+                      << ", voxel_size=" << voxel_size;
+        } catch (const std::exception& e) {
+            LOG(WARNING) << "Failed to load pose estimator parameters from config: " << e.what()
+                        << ". Using defaults.";
+        }
 
         initialized_ = true;
         LOG(INFO) << "SeaCucumberDetector initialized successfully";
@@ -228,18 +242,31 @@ CucumberDetectionResult SeaCucumberDetector::convertResult(
 void SeaCucumberDetector::drawResults(
     cv::Mat& rgb_image,
     const std::vector<CucumberDetectionResult>& results,
+    const std::vector<Detection>& detections,
+    const Camera& camera,
     bool draw_3d) {
 
+    // 绘制所有检测框
+    for (const auto& detection : detections) {
+        // 获取检测框坐标
+        cv::Point top_left(detection.x_min, detection.y_min);
+        cv::Point bottom_right(detection.x_max, detection.y_max);
+
+        // 绘制矩形框（绿色）
+        cv::rectangle(rgb_image, top_left, bottom_right, cv::Scalar(0, 255, 0), 2);
+    }
+
+    // 绘制检测结果（位姿和坐标轴）
     for (const auto& result : results) {
         if (!result.valid) continue;
 
-        // 这里需要相机参数来投影 3D 点
-        // 简化版本：只绘制置信度文本
-        std::string label = cv::format("Cucumber (%.2f)", result.confidence);
-        cv::putText(rgb_image, label, cv::Point(20, 30),
-                   cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 255, 0), 2);
+        if (draw_3d) {
+            drawCoordinateAxes(rgb_image, {result}, camera, 0.08f);
+        }
     }
 }
+
+
 
 // ============ 3D-2D投影和绘制函数 ============
 
