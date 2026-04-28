@@ -3,6 +3,7 @@
 ## 必要说明
     YOLO模型：best_fp16.engine(以yolo11n.pt作为预训练模型)
     相机：RealSense RGB-D相机(640×480@30fps)
+         ZED相机
     参数调整：config/default.yaml
     输出格式：位置（x,y,z）
             四元数（w,x,y,z）
@@ -12,6 +13,7 @@
                 c++ 17
 
     海参主轴估计：PCA主轴，主轴作为Z轴
+    ZED相机:输出相对左目相机位姿
 
 ## 文件结构
 
@@ -80,61 +82,7 @@ make -j$(nproc)
 编译完成后，可执行文件位置：
 - 海参检测主程序：`build/sea_cucumber_main`
 
-## 关键类使用说明
-
-### SeaCucumberDetector（主控制器）
-
-```cpp
-// 初始化
-SeaCucumberDetector detector;
-detector.initialize("./model/best_fp16.engine", camera);
-
-// 配置参数
-detector.setDetectionParams(0.5f, 0.45f);      // YOLO置信度、IoU阈值
-detector.setPointCloudParams(0.05f, 10);       // 点云去噪参数
-detector.setDepthRange(0.1f, 10.0f);           // 深度范围
-detector.setVerbose(true);                      // 详细日志
-
-// 处理单帧
-CucumberDetectionResult result = detector.processFrame(rgb_image, depth_image);
-
-// 获取所有检测
-std::vector<CucumberDetectionResult> results = detector.processFrameMultiple(rgb_image, depth_image);
-
-// 获取统计信息
-std::string stats = detector.getStatistics();
-```
-
-### CucumberDetectionResult（检测结果）
-
-```cpp
-struct CucumberDetectionResult {
-    bool valid;                          // 是否检测到海参
-    Vec3 position;                       // 位置 (x, y, z) 单位：米
-    Eigen::Quaternionf quaternion;       // 四元数 (w, x, y, z)
-    float confidence;                    // 置信度 [0, 1]
-    uint64_t timestamp_us;               // 时间戳（微秒）
-};
-```
-
-### Camera（相机模型）
-
-```cpp
-// 从 RealSense 创建（在主程序中已完成）
-Camera camera = create_camera_from_realsense(profile);
-
-// 设置深度范围
-camera.setDepthRange(0.1f, 10.0f);
-
-// 检查是否标定
-if (!camera.isCalibrated()) {
-    throw std::runtime_error("Camera not calibrated");
-}
-```
-
-## 数据流说明
-
-### 单帧处理流程
+# 单帧处理流程
 
 ```
 输入：RGB图像(CV_8UC3) + 深度图(CV_16UC1)

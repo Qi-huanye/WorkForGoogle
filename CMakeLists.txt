@@ -20,6 +20,10 @@ include_directories(${EIGEN3_INCLUDE_DIRS})
 # 查找 librealsense
 find_package(realsense2 REQUIRED)
 
+# 查找 ZED SDK
+set(CMAKE_PREFIX_PATH "/usr/local/zed" ${CMAKE_PREFIX_PATH})
+find_package(ZED REQUIRED)
+
 # 手动指定 TensorRT 路径（根据您的实际安装）
 set(TENSORRT_ROOT "/usr/local/TensorRT-10.16.0.72")
 set(TENSORRT_INCLUDE_DIR "${TENSORRT_ROOT}/include")
@@ -44,6 +48,7 @@ set(CORE_SOURCES
 )
 
 # ============ 可执行文件 1：TensorRT 引擎测试 ============
+
 add_executable(tensorrt_camera test/test_engine.cpp ${CORE_SOURCES})
 
 target_include_directories(tensorrt_camera PRIVATE
@@ -51,6 +56,7 @@ target_include_directories(tensorrt_camera PRIVATE
     ${CUDAToolkit_INCLUDE_DIRS}
     ${TENSORRT_INCLUDE_DIR}
     ${realsense2_INCLUDE_DIR}
+    ${ZED_INCLUDE_DIRS}                 # 添加 ZED 头文件路径
     ${PROJECT_SOURCE_DIR}/include
 )
 
@@ -59,6 +65,7 @@ target_link_libraries(tensorrt_camera
     CUDA::cudart
     ${TENSORRT_LIBRARY}
     ${realsense2_LIBRARY}
+    ${ZED_LIBRARIES}
     glog::glog
     Eigen3::Eigen
 )
@@ -71,6 +78,7 @@ target_include_directories(sea_cucumber_main PRIVATE
     ${CUDAToolkit_INCLUDE_DIRS}
     ${TENSORRT_INCLUDE_DIR}
     ${realsense2_INCLUDE_DIR}
+    ${ZED_INCLUDE_DIRS}                 # 添加 ZED 头文件路径
     ${PROJECT_SOURCE_DIR}/include
 )
 
@@ -79,6 +87,25 @@ target_link_libraries(sea_cucumber_main
     CUDA::cudart
     ${TENSORRT_LIBRARY}
     ${realsense2_LIBRARY}
+    ${ZED_LIBRARIES}
     glog::glog
     Eigen3::Eigen
 )
+
+# ============ 可执行文件 3：ZED 深度一致性测试 ============
+add_executable(test_zed_depth test/test_zed_depth.cpp)
+
+target_include_directories(test_zed_depth PRIVATE
+    ${OpenCV_INCLUDE_DIRS}
+    ${CUDAToolkit_INCLUDE_DIRS}          # 添加 CUDA 头文件路径
+    ${ZED_INCLUDE_DIRS}
+    ${PROJECT_SOURCE_DIR}/include        # 如果测试需要其他头文件
+)
+
+target_link_libraries(test_zed_depth
+    ${OpenCV_LIBS}
+    ${ZED_LIBRARIES}
+    CUDA::cudart                          # 链接 CUDA 运行时库
+    glog::glog
+)
+

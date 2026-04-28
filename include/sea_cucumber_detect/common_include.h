@@ -119,7 +119,4 @@ typedef Sophus::SO3d SO3;
 
 using cv::Mat;
 
-// glog
-#include <glog/logging.h>
-
 #endif  // DETECT_COMMON_INCLUDE_H

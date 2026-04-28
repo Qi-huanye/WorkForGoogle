@@ -174,17 +174,11 @@ public:
                                          const rs2::depth_frame& depth_frame,
                                          uint64_t timestamp_us = 0);
 
-    /**
-     * @brief 处理单帧，返回所有检测到的海参
-     *
-     * 与 processFrame 类似，但返回**所有**检测结果而非只有最优的
-     * 用于多目标抓取或调试
-     *
-     * @param rgb_image RGB 图像
-     * @param depth_image 深度图
-     * @param timestamp_us 时间戳
-     * @return std::vector<CucumberDetectionResult> 所有海参的检测结果
-     */
+    CucumberDetectionResult processFrame(const cv::Mat& rgb_image,
+                                     const cv::Mat& depth_image,
+                                     const sl::Mat& zed_xyz,
+                                     uint64_t timestamp_us = 0);
+
 
     /**
      * @brief 获取最后一帧的检测框

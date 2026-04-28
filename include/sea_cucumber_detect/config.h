@@ -32,12 +32,10 @@ namespace sea_cucumber_detect
     inline std::vector<double> Config::Get<std::vector<double>>(const std::string& key) {
     // 检查 configPtr_ 是否有效
     if (!configPtr_) {
-        LOG(ERROR) << "Config not initialized!";
         return std::vector<double>();
     }
     cv::FileNode node = configPtr_->file_[key];
     if (node.type() != cv::FileNode::SEQ) {
-        LOG(ERROR) << "Config key " << key << " is not a sequence.";
         return std::vector<double>();
     }
     std::vector<double> vec;

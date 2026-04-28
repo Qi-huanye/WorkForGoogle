@@ -56,6 +56,44 @@ Frame::FramePtr Frame::CreateFrame(long id,
     return frame;
 }
 
+Frame::FramePtr Frame::CreateFrame(long id,
+                                  uint64_t timestamp_us,
+                                  const cv::Mat& rgb_img,
+                                  const cv::Mat& depth_img,
+                                  const sl::Mat& zed_xyz,
+                                  const Camera& camera,
+                                  bool is_aligned) {
+    auto frame = std::make_shared<Frame>(id, timestamp_us, rgb_img, depth_img);
+    frame->is_rgb_depth_aligned_ = is_aligned;
+    frame->frame_sequence_number_ = id;
+
+    // 从 ZED 的 sl::Mat 点云填充 xyz_image_
+    int height = zed_xyz.getHeight();
+    int width = zed_xyz.getWidth();
+    frame->xyz_image_ = cv::Mat(height, width, CV_32FC3);
+
+    // 注意：ZED 点云数据是 F32_C3，每个点是 (x, y, z) 米
+    // 使用 getPtr<sl::float3>() 正确处理三分量浮点
+    auto* zed_xyz_ptr = zed_xyz.getPtr<sl::float3>();
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            int idx = y * width + x;
+            sl::float3 point = zed_xyz_ptr[idx];
+            float x_cam = point.x;
+            float y_cam = point.y;
+            float z_cam = point.z;
+
+            if (camera.isDepthValidPixel(x, y, z_cam) && std::isfinite(x_cam)) {
+                frame->xyz_image_.at<cv::Vec3f>(y, x) = cv::Vec3f(x_cam, y_cam, z_cam);
+            } else {
+                frame->xyz_image_.at<cv::Vec3f>(y, x) = makeNaNPoint();
+            }
+        }
+    }
+    frame->pointcloud_computed_ = true;
+    return frame;
+}
+
 // ============ 点云处理（核心方法） ============
 
 bool Frame::computePointCloud(const Camera& camera) {

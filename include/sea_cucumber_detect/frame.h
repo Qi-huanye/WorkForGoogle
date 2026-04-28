@@ -6,6 +6,7 @@
 #include "sea_cucumber_detect/type.h"
 #include "sea_cucumber_detect/pose_estimator.h"
 #include <librealsense2/rs.hpp>
+#include <sl/Camera.hpp>
 
 namespace sea_cucumber_detect {
 
@@ -116,6 +117,14 @@ public:
                                const rs2::depth_frame& depth_frame,
                                const Camera& camera,
                                bool is_aligned = false);
+
+    static FramePtr CreateFrame(long id,
+                           uint64_t timestamp_us,
+                           const cv::Mat& rgb_img,
+                           const cv::Mat& depth_img,
+                           const sl::Mat& zed_xyz,        // ZED 点云数据
+                           const Camera& camera,
+                           bool is_aligned = false);
 
     // ============ 点云处理 ============
 

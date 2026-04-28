@@ -6,7 +6,11 @@
 #include <queue>
 #include <mutex>
 #include <atomic>
+
+// 相机 SDK 头文件
 #include <librealsense2/rs.hpp>
+#include <sl/Camera.hpp>          // ZED SDK
+
 #include <opencv2/opencv.hpp>
 #include <glog/logging.h>
 
@@ -17,22 +21,15 @@
 
 using namespace sea_cucumber_detect;
 
-// ============ 显示线程相关数据结构 ============
-
-/**
- * @brief 显示线程工作函数
- * 处理所有UI相关操作（imshow、waitKey），避免阻塞检测线程
- */
+// ============ 显示线程 ============
 void displayWorkerThread(std::queue<DisplayFrame>& display_queue,
-                        std::mutex& queue_mutex,
-                        std::atomic<bool>& running,
-                        const Camera& camera) {
+                         std::mutex& queue_mutex,
+                         std::atomic<bool>& running,
+                         const Camera& camera) {
     LOG(INFO) << "Display thread started";
-
     while (running) {
         DisplayFrame frame_to_display;
         bool has_frame = false;
-
         {
             std::lock_guard<std::mutex> lock(queue_mutex);
             if (!display_queue.empty()) {
@@ -41,316 +38,373 @@ void displayWorkerThread(std::queue<DisplayFrame>& display_queue,
                 has_frame = true;
             }
         }
-
         if (has_frame) {
-            // 绘制检测框和坐标轴
             if (!frame_to_display.results.empty() || !frame_to_display.detections.empty()) {
                 SeaCucumberDetector::drawResults(frame_to_display.rgb,
-                                               frame_to_display.results,
-                                               frame_to_display.detections,
-                                               camera,
-                                               true);
+                                                 frame_to_display.results,
+                                                 frame_to_display.detections,
+                                                 camera, true);
             }
-
-            // 显示图像
             cv::imshow("RGB Stream", frame_to_display.rgb);
-
-            // 非阻塞式键盘输入检查
             char key = static_cast<char>(cv::waitKey(1));
-            if (key == 27) {  // ESC键
+            if (key == 27) {
                 running = false;
                 LOG(INFO) << "ESC pressed, stopping...";
             }
         } else {
-            // 没有帧时短暂休眠，避免忙轮询
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
-
     LOG(INFO) << "Display thread exited";
 }
 
-// ============ 从 RealSense 内参创建相机对象 ============
-Camera create_camera_from_realsense(const rs2::pipeline_profile& profile) {
-    // 获取 RGB 流信息
+// ============ 从 RealSense 创建 Camera 对象 ============
+Camera createCameraFromRealSense(const rs2::pipeline_profile& profile) {
     auto color_stream = profile.get_stream(RS2_STREAM_COLOR);
     auto color_video = color_stream.as<rs2::video_stream_profile>();
     auto color_intrinsics = color_video.get_intrinsics();
 
-    // 获取深度流信息
     auto depth_stream = profile.get_stream(RS2_STREAM_DEPTH);
     auto depth_video = depth_stream.as<rs2::video_stream_profile>();
     auto depth_intrinsics = depth_video.get_intrinsics();
 
-    // 创建 RGB 内参结构体
-    IntrinsicParams rgb_params;
+    IntrinsicParams rgb_params, depth_params;
     rgb_params.fx = color_intrinsics.fx;
     rgb_params.fy = color_intrinsics.fy;
     rgb_params.cx = color_intrinsics.ppx;
     rgb_params.cy = color_intrinsics.ppy;
     rgb_params.width = color_video.width();
     rgb_params.height = color_video.height();
-    // 畸变系数（如果需要）
-    for (int i = 0; i < 5; ++i) {
-        rgb_params.distortion_coeffs.push_back(color_intrinsics.coeffs[i]);
-    }
+    for (int i = 0; i < 5; ++i) rgb_params.distortion_coeffs.push_back(color_intrinsics.coeffs[i]);
 
-    // 创建深度内参结构体
-    IntrinsicParams depth_params;
     depth_params.fx = depth_intrinsics.fx;
     depth_params.fy = depth_intrinsics.fy;
     depth_params.cx = depth_intrinsics.ppx;
     depth_params.cy = depth_intrinsics.ppy;
     depth_params.width = depth_video.width();
     depth_params.height = depth_video.height();
-    for (int i = 0; i < 5; ++i) {
-        depth_params.distortion_coeffs.push_back(depth_intrinsics.coeffs[i]);
-    }
+    for (int i = 0; i < 5; ++i) depth_params.distortion_coeffs.push_back(depth_intrinsics.coeffs[i]);
 
-    // 获取 RGB 到深度的相对变换（RealSense 一般已对齐，为单位变换）
-    SE3 T_rgb_to_depth;  // 默认单位变换
-
-    // 创建并返回相机对象
+    SE3 T_rgb_to_depth;   // 默认单位变换（RealSense 已对齐）
     Camera camera(rgb_params, depth_params, T_rgb_to_depth, 0.001f);
-    camera.setDepthRange(0.1f, 10.0f);  // 设置有效深度范围：0.1m - 10m
-
-    LOG(INFO) << "Camera object created successfully";
+    camera.setDepthRange(0.1f, 10.0f);
+    LOG(INFO) << "Camera (RealSense) created, RGB size=" << rgb_params.width << "x" << rgb_params.height
+              << ", Depth size=" << depth_params.width << "x" << depth_params.height;
     return camera;
 }
 
-// ============ 将检测结果绘制到图像上 ============
-void draw_detection_on_image(cv::Mat& rgb_image,
-                             const CucumberDetectionResult& result) {
+// ============ 从 ZED 创建 Camera 对象 ============
+Camera createCameraFromZED(const sl::Camera& zed) {
+    auto calib = zed.getCameraInformation().camera_configuration.calibration_parameters;
+
+    IntrinsicParams rgb_params, depth_params;
+    // RGB 内参（左目）s
+    rgb_params.fx = calib.left_cam.fx;
+    rgb_params.fy = calib.left_cam.fy;
+    rgb_params.cx = calib.left_cam.cx;
+    rgb_params.cy = calib.left_cam.cy;
+    rgb_params.width = calib.left_cam.image_size.width;
+    rgb_params.height = calib.left_cam.image_size.height;
+
+
+    // ZED 畸变系数：k1, k2, p1, p2, k3
+    rgb_params.distortion_coeffs = {
+        calib.left_cam.disto[0], calib.left_cam.disto[1],
+        calib.left_cam.disto[2], calib.left_cam.disto[3],
+        calib.left_cam.disto[4]
+    };
+
+    // 深度相机内参（与 RGB 相同，通常如此）
+    depth_params = rgb_params;
+
+    // RGB 到深度变换：ZED 已经对齐，可以使用单位变换
+    SE3 T_rgb_to_depth= SE3();
+
+    // 深度缩放因子：ZED 深度图若设置为 METER 单位，则 scale = 1.0
+    Camera camera(rgb_params, depth_params, T_rgb_to_depth, 0.001f);
+    camera.setDepthRange(0.1f, 10.0f);
+    LOG(INFO) << "Camera (ZED) created, size=" << rgb_params.width << "x" << rgb_params.height
+              << ", principal point=(" << rgb_params.cx << ", " << rgb_params.cy << ")";
+    return camera;
+}
+
+// ============ 辅助绘图函数 ============
+void drawDetectionOnImage(cv::Mat& rgb_image, const CucumberDetectionResult& result) {
     if (!result.valid) {
         cv::putText(rgb_image, "No Detection", cv::Point(20, 60),
-                   cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0, 0, 255), 2);
+                    cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(0, 0, 255), 2);
         return;
     }
-
-    // 绘制检测信息
     std::string pos_text = cv::format("Pos: (%.2f, %.2f, %.2f) m",
                                       result.position(0), result.position(1), result.position(2));
     std::string quat_text = cv::format("Quat: (%.2f, %.2f, %.2f, %.2f)",
                                        result.quaternion.w(), result.quaternion.x(),
                                        result.quaternion.y(), result.quaternion.z());
     std::string conf_text = cv::format("Confidence: %.2f", result.confidence);
-
-    cv::putText(rgb_image, pos_text, cv::Point(20, 60),
-               cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 0), 1);
-    cv::putText(rgb_image, quat_text, cv::Point(20, 90),
-               cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 0), 1);
-    cv::putText(rgb_image, conf_text, cv::Point(20, 120),
-               cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 0), 1);
+    cv::putText(rgb_image, pos_text, cv::Point(20, 60), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 0), 1);
+    cv::putText(rgb_image, quat_text, cv::Point(20, 90), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 0), 1);
+    cv::putText(rgb_image, conf_text, cv::Point(20, 120), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 0), 1);
 }
 
 // ============ 主函数 ============
 int main(int argc, char* argv[]) {
-    // 初始化日志系统
     google::InitGoogleLogging(argv[0]);
     FLAGS_logtostderr = 1;
-    FLAGS_minloglevel = 0;  // 0=INFO, 1=WARNING, 2=ERROR
-
+    FLAGS_minloglevel = 0;
     LOG(INFO) << "=== Sea Cucumber Detection System Started ===";
 
     try {
-        // ========== 第零步：初始化配置文件 ==========
-        LOG(INFO) << "Loading configuration...";
+        // ---------- 加载配置 ----------
         std::string config_file = "../config/default.yaml";
-
         if (!Config::SetParameterFile(config_file)) {
-            LOG(WARNING) << "Failed to load config file: " << config_file
-                        << ". Using default values.";
+            LOG(WARNING) << "Failed to load config file: " << config_file << ". Using defaults.";
         } else {
-            LOG(INFO) << "Configuration loaded successfully";
+            LOG(INFO) << "Configuration loaded";
         }
 
-        // 从配置文件读取参数（带默认值）
         std::string engine_path = Config::Get<std::string>("engine_path");
         float conf_threshold = Config::Get<double>("conf_threshold");
         float nms_threshold = Config::Get<double>("nms_threshold");
-        float outlier_radius = Config::Get<double>("outlier_radius") / 1000.0f;  // mm 转 m
+        float outlier_radius = Config::Get<double>("outlier_radius") / 1000.0f;
         int min_neighbors = Config::Get<int>("min_neighbors");
         float min_depth = Config::Get<double>("min_depth");
         float max_depth = Config::Get<double>("max_depth");
-        bool verbose = false;
-        // ========== 第一步：初始化 RealSense 摄像头 ==========
-        LOG(INFO) << "Initializing RealSense camera...";
 
-        rs2::context ctx;
-        auto device_list = ctx.query_devices();
+        int camera_type = Config::Get<int>("camera_type");
+        LOG(INFO) << "Camera type: " << camera_type;
 
-        if (device_list.size() == 0) {
-            throw std::runtime_error("No RealSense device found. Please check the connection.");
-        }
-
-        rs2::device dev = device_list.front();
-
-        // 从配置文件读取摄像头参数
-        int rgb_width = Config::Get<int>("rgb_width");
-        int rgb_height = Config::Get<int>("rgb_height");
-        int rgb_fps = Config::Get<int>("rgb_fps");
-        int depth_width = Config::Get<int>("depth_width");
-        int depth_height = Config::Get<int>("depth_height");
-        int depth_fps = Config::Get<int>("depth_fps");
-
-
-        // 配置数据流
-        rs2::config cfg;
-        cfg.enable_stream(RS2_STREAM_COLOR, rgb_width, rgb_height, RS2_FORMAT_RGB8, rgb_fps);
-        cfg.enable_stream(RS2_STREAM_DEPTH, depth_width, depth_height, RS2_FORMAT_Z16, depth_fps);
-
-        // 启动 pipeline
-        rs2::pipeline pipe;
-        rs2::pipeline_profile profile = pipe.start(cfg);
-
-        // 打印摄像头内参
-        auto color_stream = profile.get_stream(RS2_STREAM_COLOR);
-        auto depth_stream = profile.get_stream(RS2_STREAM_DEPTH);
-
-        LOG(INFO) << "RealSense camera initialized successfully";
-
-        // ========== 第二步：创建相机对象 ==========
-        LOG(INFO) << "Creating camera model...";
-        Camera camera = create_camera_from_realsense(profile);
-
-        if (!camera.isCalibrated()) {
-            throw std::runtime_error("Camera calibration failed");
-        }
-        LOG(INFO) << "Camera model created and validated";
-
-        // ========== 第三步：初始化海参检测器 ==========
-        LOG(INFO) << "Initializing SeaCucumberDetector...";
-
-        // 使用配置文件中的引擎路径
+        // ---------- 相机初始化 & 主循环 ----------
+        Camera camera;
         SeaCucumberDetector detector;
-        if (!detector.initialize(engine_path, camera)) {
-            throw std::runtime_error("Failed to initialize SeaCucumberDetector");
-        }
-
-        // 配置检测参数（从配置文件读取）
-        detector.setDetectionParams(conf_threshold, nms_threshold);
-        detector.setPointCloudParams(outlier_radius, min_neighbors);
-        detector.setDepthRange(min_depth, max_depth);
-        detector.setFusionRayWeight(Config::Get<double>("fusion_ray_weight"));
-
-
-        LOG(INFO) << "SeaCucumberDetector initialized successfully";
-
-        // ========== 第四步：创建显示窗口 ==========
-        cv::namedWindow("RGB Stream", cv::WINDOW_AUTOSIZE);
-
-        LOG(INFO) << "Starting main loop. Press ESC to exit.";
-        std::cout << "\n=== 实时显示已启动 ===" << std::endl;
-        std::cout << "按 ESC 退出程序" << std::endl << std::endl;
-
-        // ========== 第五步：启动显示线程和主处理循环 ==========
-
-        // 创建线程安全的显示队列
         std::queue<DisplayFrame> display_queue;
         std::mutex queue_mutex;
         std::atomic<bool> display_running(true);
-
-        // 启动显示线程
-        std::thread display_thread(displayWorkerThread, std::ref(display_queue),
-                                   std::ref(queue_mutex), std::ref(display_running),
-                                   std::ref(camera));
-
         size_t frame_count = 0;
         auto loop_start_time = std::chrono::high_resolution_clock::now();
-        rs2::align align_to_color(RS2_STREAM_COLOR);
 
-        while (display_running) {
-            auto frame_start = std::chrono::high_resolution_clock::now();
-
-            // 等待原始帧
-            rs2::frameset frames = pipe.wait_for_frames();
+        // ---------- 分支 1：RealSense ----------
+        if (camera_type == 1) {
+            LOG(INFO) << "Initializing RealSense camera...";
+            rs2::context ctx;
+            auto devices = ctx.query_devices();
+            if (devices.size() == 0)
+                throw std::runtime_error("No RealSense device found.");
+            rs2::config cfg;
+            // 不再从配置文件读取分辨率/帧率，仅通过 API 启用流，让 pipeline 选择默认配置
+            cfg.enable_stream(RS2_STREAM_COLOR, RS2_FORMAT_RGB8);
+            cfg.enable_stream(RS2_STREAM_DEPTH, RS2_FORMAT_Z16);
+            rs2::pipeline pipe;
+            rs2::pipeline_profile profile = pipe.start(cfg);
             
-            // *** 关键修改：对齐到 RGB 流 ***
-            rs2::frameset aligned_frames = align_to_color.process(frames);
+            // 打印实际使用的分辨率
+            auto color_stream = profile.get_stream(RS2_STREAM_COLOR).as<rs2::video_stream_profile>();
+            auto depth_stream = profile.get_stream(RS2_STREAM_DEPTH).as<rs2::video_stream_profile>();
+            LOG(INFO) << "RealSense RGB: " << color_stream.width() << "x" << color_stream.height()
+                      << " @ " << color_stream.fps() << " fps";
+            LOG(INFO) << "RealSense Depth: " << depth_stream.width() << "x" << depth_stream.height()
+                      << " @ " << depth_stream.fps() << " fps";
             
-            rs2::frame color_frame = aligned_frames.get_color_frame();
-            rs2::depth_frame depth_frame = aligned_frames.get_depth_frame();
+            camera = createCameraFromRealSense(profile);
+            if (!camera.isCalibrated()) throw std::runtime_error("Camera calibration failed");
 
-            if (!color_frame || !depth_frame) continue;
+            if (!detector.initialize(engine_path, camera))
+                throw std::runtime_error("Detector init failed");
+            detector.setDetectionParams(conf_threshold, nms_threshold);
+            detector.setPointCloudParams(outlier_radius, min_neighbors);
+            detector.setDepthRange(min_depth, max_depth);
+            detector.setFusionRayWeight(Config::Get<double>("fusion_ray_weight"));
 
-            // 将 RealSense 帧转换为 OpenCV Mat
-            const int w = color_frame.as<rs2::video_frame>().get_width();
-            const int h = color_frame.as<rs2::video_frame>().get_height();
+            cv::namedWindow("RGB Stream", cv::WINDOW_AUTOSIZE);
+            std::thread display_thread(displayWorkerThread, std::ref(display_queue),
+                                       std::ref(queue_mutex), std::ref(display_running),
+                                       std::ref(camera));
 
-            cv::Mat color_mat(h, w, CV_8UC3, const_cast<void*>(color_frame.get_data()));
-            cv::cvtColor(color_mat, color_mat, cv::COLOR_RGB2BGR);
+            rs2::align align_to_color(RS2_STREAM_COLOR);
+            while (display_running) {
+                rs2::frameset frames = pipe.wait_for_frames();
+                auto aligned = align_to_color.process(frames);
+                rs2::frame color_frame = aligned.get_color_frame();
+                rs2::depth_frame depth_frame = aligned.get_depth_frame();
+                if (!color_frame || !depth_frame) continue;
 
-            // 深度图转为 uint16 格式
-            const uint16_t* depth_data = reinterpret_cast<const uint16_t*>(depth_frame.get_data());
-            cv::Mat depth_mat_raw(h, w, CV_16UC1, const_cast<uint16_t*>(depth_data));
-            cv::Mat depth_mat = depth_mat_raw.clone();
+                int h = color_frame.as<rs2::video_frame>().get_height();
+                int w = color_frame.as<rs2::video_frame>().get_width();
+                cv::Mat color_mat(h, w, CV_8UC3, const_cast<void*>(color_frame.get_data()));
+                cv::cvtColor(color_mat, color_mat, cv::COLOR_RGB2BGR);
+                const uint16_t* depth_data = reinterpret_cast<const uint16_t*>(depth_frame.get_data());
+                cv::Mat depth_mat(h, w, CV_16UC1, const_cast<uint16_t*>(depth_data));
+                depth_mat = depth_mat.clone();
 
-            uint64_t timestamp = std::chrono::system_clock::now().time_since_epoch().count() / 1000;
+                uint64_t ts = std::chrono::system_clock::now().time_since_epoch().count() / 1000;
+                CucumberDetectionResult result = detector.processFrame(color_mat, depth_mat, depth_frame, ts);
+                drawDetectionOnImage(color_mat, result);
+                cv::putText(color_mat, "Press ESC to exit", cv::Point(20, 30),
+                            cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 0, 0), 2);
 
-            // *** 调用海参检测器（主线程，不阻塞显示） ***
-            CucumberDetectionResult result = detector.processFrame(color_mat, depth_mat, depth_frame, timestamp);
-
-            // 绘制检测结果
-            draw_detection_on_image(color_mat, result);
-
-            std::string hint = "Press ESC to exit";
-            cv::putText(color_mat, hint, cv::Point(20, 30),
-                       cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 0, 0), 2);
-
-            // 将待显示的帧推送到队列（非阻塞）
-            {
-                std::lock_guard<std::mutex> lock(queue_mutex);
-
-                // 保持队列中最多1-2帧，避免队列堆积
-                if (display_queue.size() < 2) {
-                    DisplayFrame display_frame;
-                    display_frame.rgb = color_mat;
-                    display_frame.results.push_back(result);
-                    display_frame.detections = detector.getLastDetections();
-                    display_queue.push(display_frame);
+                {
+                    std::lock_guard<std::mutex> lock(queue_mutex);
+                    if (display_queue.size() < 2) {
+                        DisplayFrame disp;
+                        disp.rgb = color_mat;
+                        disp.results.push_back(result);
+                        disp.detections = detector.getLastDetections();
+                        display_queue.push(disp);
+                    }
                 }
+                frame_count++;
+            }
+            display_running = false;
+            display_thread.join();
+            pipe.stop();
+        }
+        // ---------- 分支 2：ZED ----------
+        else if (camera_type == 2) {
+            LOG(INFO) << "Initializing ZED camera...";
+            sl::Camera zed;
+            sl::InitParameters init_params;
+            init_params.camera_resolution = sl::RESOLUTION::HD720;
+            init_params.depth_mode = sl::DEPTH_MODE::ULTRA;
+            init_params.coordinate_units = sl::UNIT::METER;
+            init_params.depth_minimum_distance = min_depth;
+            init_params.depth_maximum_distance = max_depth;
+            init_params.depth_stabilization = 2;
+            init_params.sdk_verbose = false;
+
+            sl::ERROR_CODE err = zed.open(init_params);
+            if (err != sl::ERROR_CODE::SUCCESS) {
+                throw std::runtime_error("ZED open failed: " + std::to_string(static_cast<int>(err)));
             }
 
-            frame_count++;
+            sl::RuntimeParameters rt_params;
+            rt_params.confidence_threshold = 50;
+            rt_params.enable_depth = true;
 
-            // 计时
-            auto frame_end = std::chrono::high_resolution_clock::now();
-            double frame_time_ms = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
-            if (frame_count % 100 == 0) {
-                LOG(INFO) << "Frame " << frame_count << " processed in " << frame_time_ms << " ms";
+            camera = createCameraFromZED(zed);
+            if (!camera.isCalibrated()) throw std::runtime_error("ZED calibration invalid");
+            // 调试：打印相机内参详细信息
+            auto rgb_intr = camera.getRGBIntrinsics();
+            LOG(INFO) << "=== RGB Intrinsics ===";
+            LOG(INFO) << "fx=" << rgb_intr.fx << ", fy=" << rgb_intr.fy;
+            LOG(INFO) << "cx=" << rgb_intr.cx << ", cy=" << rgb_intr.cy;
+            LOG(INFO) << "width=" << rgb_intr.width << ", height=" << rgb_intr.height;
+            LOG(INFO) << "distortion=[" << rgb_intr.distortion_coeffs[0] << ", "
+                      << rgb_intr.distortion_coeffs[1] << ", "
+                      << rgb_intr.distortion_coeffs[2] << ", "
+                      << rgb_intr.distortion_coeffs[3] << ", "
+                      << rgb_intr.distortion_coeffs[4] << "]";
+            LOG(INFO) << "depth_scale=" << camera.depth_scale_;
+
+            if (!detector.initialize(engine_path, camera))
+                throw std::runtime_error("Detector init failed");
+            detector.setDetectionParams(conf_threshold, nms_threshold);
+            detector.setPointCloudParams(outlier_radius, min_neighbors);
+            detector.setDepthRange(min_depth, max_depth);
+            detector.setFusionRayWeight(Config::Get<double>("fusion_ray_weight"));
+
+            cv::namedWindow("RGB Stream", cv::WINDOW_AUTOSIZE);
+            std::thread display_thread(displayWorkerThread, std::ref(display_queue),
+                                       std::ref(queue_mutex), std::ref(display_running),
+                                       std::ref(camera));
+
+            // sl::Mat zed_rgb, zed_depth, zed_xyz;
+            // while (display_running) {
+            //     if (zed.grab() != sl::ERROR_CODE::SUCCESS) continue;
+
+            //     zed.retrieveImage(zed_rgb, sl::VIEW::LEFT);
+            //     zed.retrieveMeasure(zed_depth, sl::MEASURE::DEPTH);
+            //     zed.retrieveMeasure(zed_xyz, sl::MEASURE::XYZ);
+
+            //     // 调试：检查图像和点云的尺寸是否一致
+            //     static bool logged = false;
+            //     if (!logged) {
+            //         LOG(INFO) << "ZED RGB size: " << zed_rgb.getWidth() << "x" << zed_rgb.getHeight();
+            //         LOG(INFO) << "ZED Depth size: " << zed_depth.getWidth() << "x" << zed_depth.getHeight();
+            //         LOG(INFO) << "ZED XYZ size: " << zed_xyz.getWidth() << "x" << zed_xyz.getHeight();
+
+            //         // 检查点云前几个点
+            //         auto* xyz_ptr = zed_xyz.getPtr<sl::float3>();
+            //         LOG(INFO) << "First point cloud (0,0): (" << xyz_ptr[0].x << ", " << xyz_ptr[0].y << ", " << xyz_ptr[0].z << ")";
+            //         int center_idx = zed_xyz.getHeight()/2 * zed_xyz.getWidth() + zed_xyz.getWidth()/2;
+            //         LOG(INFO) << "Center point cloud: (" << xyz_ptr[center_idx].x << ", "
+            //                   << xyz_ptr[center_idx+1] << ", " << xyz_ptr[center_idx+2] << ")";
+            //         logged = true;
+            //     }
+
+            //     cv::Mat rgb_bgra(zed_rgb.getHeight(), zed_rgb.getWidth(), CV_8UC4, zed_rgb.getPtr<sl::uchar1>());
+            //     cv::Mat rgb_bgr;
+            //     cv::cvtColor(rgb_bgra, rgb_bgr, cv::COLOR_BGRA2BGR);
+
+            //     cv::Mat depth_float(zed_depth.getHeight(), zed_depth.getWidth(), CV_32FC1, zed_depth.getPtr<float>());
+            //     cv::medianBlur(depth_float, depth_float, 5);
+            //     cv::Mat depth_mm;
+            //     depth_float.convertTo(depth_mm, CV_16UC1, 1000.0);
+
+            //     uint64_t ts = std::chrono::system_clock::now().time_since_epoch().count() / 1000;
+            //     CucumberDetectionResult result = detector.processFrame(rgb_bgr, depth_mm, zed_xyz, ts);
+            //     drawDetectionOnImage(rgb_bgr, result);
+            //     cv::putText(rgb_bgr, "Press ESC to exit", cv::Point(20, 30),
+            //                 cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 0, 0), 2);
+
+
+
+            sl::Mat zed_rgb, zed_depth;  // 不再需要 zed_xyz
+            while (display_running) {
+                if (zed.grab() != sl::ERROR_CODE::SUCCESS) continue;
+
+                zed.retrieveImage(zed_rgb, sl::VIEW::LEFT);
+                zed.retrieveMeasure(zed_depth, sl::MEASURE::DEPTH);
+
+                // RGB 处理
+                cv::Mat rgb_bgra(zed_rgb.getHeight(), zed_rgb.getWidth(), CV_8UC4, zed_rgb.getPtr<sl::uchar1>());
+                cv::Mat rgb_bgr;
+                cv::cvtColor(rgb_bgra, rgb_bgr, cv::COLOR_BGRA2BGR);
+
+                // 深度处理：转为 float，中值滤波，再转为 uint16 毫米
+                cv::Mat depth_float(zed_depth.getHeight(), zed_depth.getWidth(), CV_32FC1, zed_depth.getPtr<float>());
+                cv::medianBlur(depth_float, depth_float, 5);   // 中值滤波去噪
+
+                cv::Mat depth_mm;
+                depth_float.convertTo(depth_mm, CV_16UC1, 1000.0);  // 米 → 毫米
+
+                uint64_t ts = std::chrono::system_clock::now().time_since_epoch().count() / 1000;
+
+                // *** 关键修改：使用基于深度图自投影的重载，不再传 zed_xyz ***
+                CucumberDetectionResult result = detector.processFrame(rgb_bgr, depth_mm, ts);
+
+                drawDetectionOnImage(rgb_bgr, result);
+                cv::putText(rgb_bgr, "Press ESC to exit", cv::Point(20, 30),
+                            cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 0, 0), 2);
+
+                {
+                    std::lock_guard<std::mutex> lock(queue_mutex);
+                    if (display_queue.size() < 2) {
+                        DisplayFrame disp;
+                        disp.rgb = rgb_bgr;
+                        disp.results.push_back(result);
+                        disp.detections = detector.getLastDetections();
+                        display_queue.push(disp);
+                    }
+                }
+                frame_count++;
             }
+            display_running = false;
+            display_thread.join();
+            zed.close();
+        }
+        else {
+            LOG(ERROR) << "Unsupported camera_type: " << camera_type << " (must be 1 or 2)";
         }
 
-        // ========== 清理资源 ==========
-        LOG(INFO) << "Waiting for display thread to finish...";
-        display_running = false;
-        display_thread.join();
-        LOG(INFO) << "Display thread joined";
-
-        LOG(INFO) << "Cleaning up resources...";
-        pipe.stop();
         cv::destroyAllWindows();
-
-        // 输出统计信息
-        std::cout << "\n=== 程序统计信息 ===" << std::endl;
-        std::cout << "总帧数: " << frame_count << std::endl;
-        if (frame_count > 0) {
-            auto loop_end = std::chrono::high_resolution_clock::now();
-            double elapsed = std::chrono::duration<double>(loop_end - loop_start_time).count();
-            std::cout << "平均 FPS: " << (frame_count / elapsed) << std::endl;
-        }
-
-        LOG(INFO) << "=== Sea Cucumber Detection System Finished ===";
-        std::cout << "\n程序正常结束。" << std::endl;
-
+        auto loop_end = std::chrono::high_resolution_clock::now();
+        double elapsed = std::chrono::duration<double>(loop_end - loop_start_time).count();
+        std::cout << "\n=== Statistics ===\n";
+        std::cout << "Total frames: " << frame_count << "\n";
+        if (frame_count > 0) std::cout << "Average FPS: " << (frame_count / elapsed) << "\n";
+        LOG(INFO) << "System finished normally.";
         return 0;
-
-    } catch (const rs2::error& e) {
-        LOG(ERROR) << "RealSense Error: " << e.what();
-        LOG(ERROR) << "Failed function: " << e.get_failed_function();
-        return 1;
-
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e) {
         LOG(ERROR) << "Exception: " << e.what();
         return 1;
     }

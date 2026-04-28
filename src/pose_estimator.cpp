@@ -5,6 +5,15 @@ namespace sea_cucumber_detect {
 BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
                                                       const Detection& detection,
                                                       const Camera& camera) {
+    
+    int cx = (detection.x_min + detection.x_max) / 2;
+    int cy = (detection.y_min + detection.y_max) / 2;
+    float robust_depth = camera.getRobustDepth(frame.depth_img_, cx, cy, 5);
+    // *** 关键修复：使用 RGB 内参，因为 detection 框是基于 RGB 图像的 ***
+    const IntrinsicParams& rgb_intr = camera.getRGBIntrinsics();
+    float x_cam = (cx - rgb_intr.cx) * robust_depth / rgb_intr.fx;
+    float y_cam = (cy - rgb_intr.cy) * robust_depth / rgb_intr.fy;
+    Vec3 ray_point(x_cam, y_cam, robust_depth);
 
     // 步骤 1: 提取检测框内的点云
     PointCloud cloud = extractPointCloudFromDetection(frame, detection, camera);
@@ -18,7 +27,7 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
     if (cloud.size() < min_points_for_pose_estimation_) {
         LOG(WARNING) << "Too few points for pose estimation: " << cloud.size()
                      << " < " << min_points_for_pose_estimation_;
-        return {Vec3::Zero(), Vec3::Zero(), SO3(), detection.confidence, detection.class_id};
+        return {ray_point, Vec3::Zero(), SO3(), detection.confidence, detection.class_id};
     }
 
     // ========== 优化：体素下采样 ==========
@@ -29,18 +38,20 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
     // 步骤 2: 去除离群点（仅当点数在合理范围内
     PointCloud filtered;
     //点数上限保护
-    const size_t MAX_POINTS_FOR_OUTLIER_REMOVAL = 1000;
-    if (cloud.size() > MAX_POINTS_FOR_OUTLIER_REMOVAL) {
-        LOG(WARNING) << "Too many points (" << cloud.size() 
-                     << "), skipping radius outlier removal to avoid freeze";
-        // 直接使用下采样后的点云进行位姿估计
-        filtered = cloud;
-    }
-    else{
-        //filtered = cloud.removeOutliersRadius(outlier_radius_, outlier_min_neighbors_);
-        filtered = cloud;
-        //filtered = cloud.removeOutliers(20, 2.0f);   // K=20, 标准差倍数=2.0
-    }
+    // const size_t MAX_POINTS_FOR_OUTLIER_REMOVAL = 1000;
+    // if (cloud.size() > MAX_POINTS_FOR_OUTLIER_REMOVAL) {
+    //     // LOG(WARNING) << "Too many points (" << cloud.size() 
+    //     //              << "), skipping radius outlier removal to avoid freeze";
+    //     // 直接使用下采样后的点云进行位姿估计
+    //     filtered = cloud;
+    // }
+    // else{
+    //     //filtered = cloud.removeOutliersRadius(outlier_radius_, outlier_min_neighbors_);
+    //     filtered = cloud;
+    //     //filtered = cloud.removeOutliers(20, 2.0f);   // K=20, 标准差倍数=2.0
+    // }
+
+    filtered = cloud;
 
     if (filtered.empty()) {
         LOG(WARNING) << "All points removed after outlier filtering, using original cloud";
@@ -50,8 +61,6 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
     // 步骤 3:计算权重（基于 ray_point）
     std::vector<float> weights;
     if (!frame.depth_img_.empty()) {
-        int cx = (detection.x_min + detection.x_max) / 2;
-        int cy = (detection.y_min + detection.y_max) / 2;
         float robust_depth = camera.getRobustDepth(frame.depth_img_, cx, cy, 5);
         if (robust_depth > 0) {
             // *** 关键修复：使用 RGB 内参，因为 detection 框是基于 RGB 图像的 ***
@@ -80,22 +89,9 @@ BoundingBox3D PoseEstimator::estimatePoseFromDetection(const Frame& frame,
     }
     
     // ========== 新增：重心与检测框中心射线点融合 ==========
-    if (!frame.depth_img_.empty()) {
-        int cx = (detection.x_min + detection.x_max) / 2;
-        int cy = (detection.y_min + detection.y_max) / 2;
-        float robust_depth = camera.getRobustDepth(frame.depth_img_, cx, cy, 5);
-        if (robust_depth > 0) {
-            // *** 关键修复：使用 RGB 内参，因为 detection 框是基于 RGB 图像的 ***
-            const IntrinsicParams& rgb_intr = camera.getRGBIntrinsics();
-            float x_cam = (cx - rgb_intr.cx) * robust_depth / rgb_intr.fx;
-            float y_cam = (cy - rgb_intr.cy) * robust_depth / rgb_intr.fy;
-            Vec3 ray_point(x_cam, y_cam, robust_depth);
-
-            if (robust_depth >= depth_filter_min_ && robust_depth <= depth_filter_max_) {
-                float centroid_weight = 1.0f - fusion_ray_weight_;
-                bbox_3d.center = fusion_ray_weight_ * ray_point + centroid_weight * bbox_3d.center;
-            }
-        }
+    if (!frame.depth_img_.empty() && robust_depth >= depth_filter_min_ && robust_depth <= depth_filter_max_) {
+        float centroid_weight = 1.0f - fusion_ray_weight_;
+        bbox_3d.center = fusion_ray_weight_ * ray_point + centroid_weight * bbox_3d.center;
     }
     
     return bbox_3d;
