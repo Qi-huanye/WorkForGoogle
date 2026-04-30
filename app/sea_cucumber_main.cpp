@@ -306,70 +306,34 @@ int main(int argc, char* argv[]) {
                                        std::ref(queue_mutex), std::ref(display_running),
                                        std::ref(camera));
 
-            // sl::Mat zed_rgb, zed_depth, zed_xyz;
-            // while (display_running) {
-            //     if (zed.grab() != sl::ERROR_CODE::SUCCESS) continue;
-
-            //     zed.retrieveImage(zed_rgb, sl::VIEW::LEFT);
-            //     zed.retrieveMeasure(zed_depth, sl::MEASURE::DEPTH);
-            //     zed.retrieveMeasure(zed_xyz, sl::MEASURE::XYZ);
-
-            //     // 调试：检查图像和点云的尺寸是否一致
-            //     static bool logged = false;
-            //     if (!logged) {
-            //         LOG(INFO) << "ZED RGB size: " << zed_rgb.getWidth() << "x" << zed_rgb.getHeight();
-            //         LOG(INFO) << "ZED Depth size: " << zed_depth.getWidth() << "x" << zed_depth.getHeight();
-            //         LOG(INFO) << "ZED XYZ size: " << zed_xyz.getWidth() << "x" << zed_xyz.getHeight();
-
-            //         // 检查点云前几个点
-            //         auto* xyz_ptr = zed_xyz.getPtr<sl::float3>();
-            //         LOG(INFO) << "First point cloud (0,0): (" << xyz_ptr[0].x << ", " << xyz_ptr[0].y << ", " << xyz_ptr[0].z << ")";
-            //         int center_idx = zed_xyz.getHeight()/2 * zed_xyz.getWidth() + zed_xyz.getWidth()/2;
-            //         LOG(INFO) << "Center point cloud: (" << xyz_ptr[center_idx].x << ", "
-            //                   << xyz_ptr[center_idx+1] << ", " << xyz_ptr[center_idx+2] << ")";
-            //         logged = true;
-            //     }
-
-            //     cv::Mat rgb_bgra(zed_rgb.getHeight(), zed_rgb.getWidth(), CV_8UC4, zed_rgb.getPtr<sl::uchar1>());
-            //     cv::Mat rgb_bgr;
-            //     cv::cvtColor(rgb_bgra, rgb_bgr, cv::COLOR_BGRA2BGR);
-
-            //     cv::Mat depth_float(zed_depth.getHeight(), zed_depth.getWidth(), CV_32FC1, zed_depth.getPtr<float>());
-            //     cv::medianBlur(depth_float, depth_float, 5);
-            //     cv::Mat depth_mm;
-            //     depth_float.convertTo(depth_mm, CV_16UC1, 1000.0);
-
-            //     uint64_t ts = std::chrono::system_clock::now().time_since_epoch().count() / 1000;
-            //     CucumberDetectionResult result = detector.processFrame(rgb_bgr, depth_mm, zed_xyz, ts);
-            //     drawDetectionOnImage(rgb_bgr, result);
-            //     cv::putText(rgb_bgr, "Press ESC to exit", cv::Point(20, 30),
-            //                 cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(255, 0, 0), 2);
-
-
-
-            sl::Mat zed_rgb, zed_depth;  // 不再需要 zed_xyz
+            const auto zed_cpu_gpu_mem = static_cast<sl::MEM>(
+                static_cast<int>(sl::MEM::CPU) | static_cast<int>(sl::MEM::GPU));
+            sl::Mat zed_rgb;
+            sl::Mat zed_xyz(rgb_intr.width, rgb_intr.height, sl::MAT_TYPE::F32_C4, zed_cpu_gpu_mem);
             while (display_running) {
-                if (zed.grab() != sl::ERROR_CODE::SUCCESS) continue;
+                if (zed.grab(rt_params) != sl::ERROR_CODE::SUCCESS) continue;
 
-                zed.retrieveImage(zed_rgb, sl::VIEW::LEFT);
-                zed.retrieveMeasure(zed_depth, sl::MEASURE::DEPTH);
+                if (zed.retrieveImage(zed_rgb, sl::VIEW::LEFT, sl::MEM::CPU) != sl::ERROR_CODE::SUCCESS) {
+                    continue;
+                }
+                if (zed.retrieveMeasure(zed_xyz, sl::MEASURE::XYZ, sl::MEM::GPU) != sl::ERROR_CODE::SUCCESS) {
+                    continue;
+                }
 
-                // RGB 处理
                 cv::Mat rgb_bgra(zed_rgb.getHeight(), zed_rgb.getWidth(), CV_8UC4, zed_rgb.getPtr<sl::uchar1>());
                 cv::Mat rgb_bgr;
                 cv::cvtColor(rgb_bgra, rgb_bgr, cv::COLOR_BGRA2BGR);
 
-                // 深度处理：转为 float，中值滤波，再转为 uint16 毫米
-                cv::Mat depth_float(zed_depth.getHeight(), zed_depth.getWidth(), CV_32FC1, zed_depth.getPtr<float>());
-                cv::medianBlur(depth_float, depth_float, 5);   // 中值滤波去噪
-
-                cv::Mat depth_mm;
-                depth_float.convertTo(depth_mm, CV_16UC1, 1000.0);  // 米 → 毫米
+                static bool logged_zed_gpu_path = false;
+                if (!logged_zed_gpu_path) {
+                    LOG(INFO) << "ZED RGB size: " << zed_rgb.getWidth() << "x" << zed_rgb.getHeight();
+                    LOG(INFO) << "ZED GPU XYZ size: " << zed_xyz.getWidth() << "x" << zed_xyz.getHeight();
+                    logged_zed_gpu_path = true;
+                }
 
                 uint64_t ts = std::chrono::system_clock::now().time_since_epoch().count() / 1000;
-
-                // *** 关键修改：使用基于深度图自投影的重载，不再传 zed_xyz ***
-                CucumberDetectionResult result = detector.processFrame(rgb_bgr, depth_mm, ts);
+                cv::Mat depth_placeholder;
+                CucumberDetectionResult result = detector.processFrame(rgb_bgr, depth_placeholder, zed_xyz, ts);
 
                 drawDetectionOnImage(rgb_bgr, result);
                 cv::putText(rgb_bgr, "Press ESC to exit", cv::Point(20, 30),

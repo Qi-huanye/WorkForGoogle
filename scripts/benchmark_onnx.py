@@ -60,6 +60,7 @@ def summarize_timings(samples: list[TimingSample]) -> dict[str, float]:
         "inference_avg_ms": avg([sample.inference_ms for sample in samples]),
         "postprocess_avg_ms": avg([sample.postprocess_ms for sample in samples]),
         "total_avg_ms": total_avg,
+        "total_measured_ms": sum(sample.total_ms for sample in samples),
         "fps": 1000.0 / total_avg if total_avg > 0 else 0.0,
     }
 
@@ -96,6 +97,7 @@ def print_summary(summary: dict[str, float], providers: list[str], runs: int, wa
     print(f"inference  avg: {summary['inference_avg_ms']:.3f} ms")
     print(f"postprocess avg: {summary['postprocess_avg_ms']:.3f} ms")
     print(f"total      avg: {summary['total_avg_ms']:.3f} ms")
+    print(f"total measured: {summary['total_measured_ms']:.3f} ms")
     print(f"fps: {summary['fps']:.2f}")
 
 

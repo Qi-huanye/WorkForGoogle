@@ -67,23 +67,33 @@ Frame::FramePtr Frame::CreateFrame(long id,
     frame->is_rgb_depth_aligned_ = is_aligned;
     frame->frame_sequence_number_ = id;
 
-    // 从 ZED 的 sl::Mat 点云填充 xyz_image_
+    // ZED point clouds may be retrieved into GPU memory. Copy back before
+    // filling the CPU cv::Mat used by the existing pose-estimation path.
+    auto& zed_xyz_host = const_cast<sl::Mat&>(zed_xyz);
+    if (zed_xyz_host.updateCPUfromGPU() != sl::ERROR_CODE::SUCCESS) {
+        LOG(ERROR) << "Failed to copy ZED XYZ point cloud from GPU to CPU";
+        frame->xyz_image_.release();
+        frame->pointcloud_computed_ = false;
+        return frame;
+    }
+
     int height = zed_xyz.getHeight();
     int width = zed_xyz.getWidth();
     frame->xyz_image_ = cv::Mat(height, width, CV_32FC3);
 
-    // 注意：ZED 点云数据是 F32_C3，每个点是 (x, y, z) 米
-    // 使用 getPtr<sl::float3>() 正确处理三分量浮点
-    auto* zed_xyz_ptr = zed_xyz.getPtr<sl::float3>();
+    // ZED MEASURE::XYZ/XYZRGBA point clouds are stored as F32_C4; the fourth
+    // channel is ignored here because downstream code consumes only XYZ.
+    auto* zed_xyz_ptr = zed_xyz_host.getPtr<sl::float4>(sl::MEM::CPU);
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             int idx = y * width + x;
-            sl::float3 point = zed_xyz_ptr[idx];
+            sl::float4 point = zed_xyz_ptr[idx];
             float x_cam = point.x;
             float y_cam = point.y;
             float z_cam = point.z;
 
-            if (camera.isDepthValidPixel(x, y, z_cam) && std::isfinite(x_cam)) {
+            if (std::isfinite(x_cam) && std::isfinite(y_cam) && std::isfinite(z_cam) &&
+                camera.isDepthValidPixel(x, y, z_cam)) {
                 frame->xyz_image_.at<cv::Vec3f>(y, x) = cv::Vec3f(x_cam, y_cam, z_cam);
             } else {
                 frame->xyz_image_.at<cv::Vec3f>(y, x) = makeNaNPoint();

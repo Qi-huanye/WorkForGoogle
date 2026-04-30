@@ -29,6 +29,7 @@ class BenchmarkOnnxTest(unittest.TestCase):
         self.assertEqual(summary["inference_avg_ms"], 5.0)
         self.assertEqual(summary["postprocess_avg_ms"], 1.0)
         self.assertEqual(summary["total_avg_ms"], 8.0)
+        self.assertEqual(summary["total_measured_ms"], 16.0)
         self.assertEqual(summary["fps"], 125.0)
 
 
